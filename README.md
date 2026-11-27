@@ -30,23 +30,23 @@ Both interfaces call the same Python audit engine. The engine supports:
 
 ## Supported Hashes
 
-| Algorithm   | Format                     | Support                        |
-| ----------- | -------------------------- | ------------------------------ |
+| Algorithm   | Format                          | Support                        |
+| ----------- | ------------------------------- | ------------------------------ |
 | LM          | 16 or 32 hexadecimal characters | Yes                            |
-| MD5         | 32 hexadecimal characters  | Yes                            |
-| NTLM        | 32 hexadecimal characters  | Yes                            |
-| MD4         | 32 hexadecimal characters  | Yes                            |
-| SHA-1       | 40 hexadecimal characters  | Yes                            |
-| SHA-224     | 56 hexadecimal characters  | Yes                            |
-| SHA-256     | 64 hexadecimal characters  | Yes                            |
-| SHA-384     | 96 hexadecimal characters  | Yes                            |
-| SHA-512     | 128 hexadecimal characters | Yes                            |
-| RIPEMD-160  | 40 hexadecimal characters  | Yes (pure-Python, hashcat 600) |
-| SHA-512/224 | 56 hexadecimal characters  | Yes                            |
-| SHA-512/256 | 64 hexadecimal characters  | Yes                            |
-| bcrypt      | full hash string ($2…)     | Yes (slow — see note)          |
-| sha512crypt | full hash string ($6$…)    | Yes (slow — see note)          |
-| phpass      | full hash string ($P$…)    | Yes (slow — see note)          |
+| MD5         | 32 hexadecimal characters       | Yes                            |
+| NTLM        | 32 hexadecimal characters       | Yes                            |
+| MD4         | 32 hexadecimal characters       | Yes                            |
+| SHA-1       | 40 hexadecimal characters       | Yes                            |
+| SHA-224     | 56 hexadecimal characters       | Yes                            |
+| SHA-256     | 64 hexadecimal characters       | Yes                            |
+| SHA-384     | 96 hexadecimal characters       | Yes                            |
+| SHA-512     | 128 hexadecimal characters      | Yes                            |
+| RIPEMD-160  | 40 hexadecimal characters       | Yes (pure-Python, hashcat 600) |
+| SHA-512/224 | 56 hexadecimal characters       | Yes                            |
+| SHA-512/256 | 64 hexadecimal characters       | Yes                            |
+| bcrypt      | full hash string ($2…)          | Yes (slow — see note)          |
+| sha512crypt | full hash string ($6$…)         | Yes (slow — see note)          |
+| phpass      | full hash string ($P$…)         | Yes (slow — see note)          |
 
 Hash length and character structure help identify a format, but do not always prove the algorithm. MD5, NTLM, MD4, and the full 32-hex LM digest share the same 32-character hexadecimal shape. The tool reports all four and requires an explicit selection. NTLM uses Passlib's `nthash`; LM uses Passlib's `lmhash` — a 16-hex LM target compares only the first 8-byte DES block (matching hashcat mode 3000, identifying passwords by their first seven characters) while a 32-hex LM target compares both blocks (first fourteen characters). MD5, SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512 use Python's `hashlib`; MD4 reuses the pure-Python MD4 implementation from the NTLM fallback (validated against RFC 1320 test vectors). RIPEMD-160 is a dependency-free pure-Python implementation validated against the official test vectors. Adaptive formats (bcrypt, sha512crypt, phpass) verify against the full stored hash string via Passlib and are extremely slow — keep their brute-force budgets small (the `benchmark` command reports real per-algorithm throughput). Eight salted fast-hash formats are also supported (`md5($pass.$salt)`, `md5($salt.$pass)`, `sha1($pass.$salt)`, `sha1($salt.$pass)`, `sha256($pass.$salt)`, `sha256($salt.$pass)`, `sha512($pass.$salt)`, `sha512($salt.$pass)`) — pass the known salt with `--salt` (CLI) or the dashboard salt field.
 
@@ -601,7 +601,7 @@ The `benchmark` command measures per-algorithm candidates per second on the curr
 
 ## License
 
-The repository includes the [MIT License](LICENSE.md). Replace `Team-606` in that file with the copyright owner's name or organization before publication.
+The repository includes the [MIT License](LICENSE.md).
 
 ## Changelog
 

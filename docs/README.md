@@ -18,14 +18,3 @@ open — accept it), and page numbering (Roman for the TOC, Arabic for the body)
 `assets/` holds the figures embedded in the documents: the deliverable-schedule
 timeline, the system architecture diagram, and the dashboard screenshots
 (overview and the /changelog release-history page).
-
-## Before you submit
-
-1. **Fill the placeholders** — search each document for `【` and replace
-   `【Member name】` / `【Supervisor name】` with the real names.
-2. **Update the TOC** — open each .docx in Word and accept the "update fields"
-   prompt (or right-click the TOC → Update Field → Update entire table).
-3. The data in the documents (23 formats, 167 tests, releases, benchmark
-   reference values, validation results) is taken from the repository's
-   README, CHANGELOG, specs, and an actual test run (167 passed, 1 skipped, 49.20 s on
-   2026-11-18) — nothing is invented.
