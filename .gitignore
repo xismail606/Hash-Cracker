@@ -129,7 +129,7 @@ skills-lock.json
 # Design skill scratch (screenshots, deal history, browser profiles)
 shots/
 .taste-skill/
-docs/
+docs/docx/
 # ========================================== 
 # Rust (Phase 11 backend)
 # ========================================== 
