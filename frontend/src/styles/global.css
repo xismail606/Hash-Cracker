@@ -118,6 +118,97 @@ html {
   }
 }
 
+/* Aurora hero background: the landing page's fluid silk, drawn on a
+   low-resolution noise canvas and blurred and upscaled by CSS. It is anchored
+   to the top of the page and scrolls away with it; the mask fades it out over
+   the lower sections. The gradient is the first-paint / no-JS stand-in for the
+   canvas, which fades in over it once it has drawn. Sits above the grid and
+   the particle wash so the hero reads as pure silk, but under the content. */
+.aurora {
+  position: absolute;
+  top: calc(-1 * var(--page-top-offset, 0px));
+  left: 0;
+  right: 0;
+  height: min(128vh, 1180px);
+  z-index: -5;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      115% 85% at 12% -8%,
+      rgba(166, 190, 216, 0.28),
+      transparent 58%
+    ),
+    radial-gradient(
+      80% 60% at 82% -6%,
+      rgba(235, 243, 250, 0.14),
+      transparent 62%
+    ),
+    linear-gradient(180deg, #070a11 0%, #0a111c 52%, #070a11 100%);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 56%,
+    rgba(0, 0, 0, 0.7) 78%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 56%,
+    rgba(0, 0, 0, 0.7) 78%,
+    transparent 100%
+  );
+}
+html[data-theme="light"] .aurora {
+  background:
+    radial-gradient(
+      115% 85% at 12% -8%,
+      rgba(198, 214, 233, 0.75),
+      transparent 58%
+    ),
+    radial-gradient(
+      80% 60% at 82% -6%,
+      rgba(255, 255, 255, 0.9),
+      transparent 62%
+    ),
+    linear-gradient(180deg, #f3f6fb 0%, #e9eef6 52%, #f3f6fb 100%);
+}
+.aurora-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  filter: blur(22px) saturate(1.06);
+  transform: scale(1.07);
+  transform-origin: 50% 0%;
+  transition: opacity 0.9s ease;
+}
+@media (max-width: 767px) {
+  .aurora {
+    height: min(112vh, 820px);
+  }
+  .aurora-canvas {
+    filter: blur(14px) saturate(1.06);
+  }
+}
+/* After the base rule on purpose: same specificity, so source order decides.
+   The JS draws a single static frame in this mode; swap it in without a fade. */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-canvas {
+    transition: none;
+  }
+}
+
+/* The hero copy sits straight on the aurora, exactly as on the landing page:
+   no panel or scrim behind the block, only a tight soft shadow under the
+   glyphs themselves so a bright silk fold cannot swallow the text. */
+.hero-copy {
+  text-shadow: 0 1px 20px rgba(8, 14, 26, 0.28);
+}
+html[data-theme="light"] .hero-copy {
+  text-shadow: 0 1px 18px rgba(255, 255, 255, 0.55);
+}
+
 body {
   isolation: isolate;
   font-family: var(--font-sans);
@@ -171,11 +262,13 @@ body {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 30px rgba(8, 14, 26, 0.45));
 }
 html[data-theme="light"] .hero-title {
   background: linear-gradient(135deg, #1c2434 0%, var(--accent) 70%, #2a3f6e 100%);
   -webkit-background-clip: text;
   background-clip: text;
+  filter: none;
 }
 
 /* Cards: translucent rounded panels that light up on hover. */
@@ -320,92 +413,213 @@ html[data-theme="light"] .hero-title {
   font-size: 12px;
 }
 
-/* Floating capsule navbar (adapted from the CyberSec navbar). */
-.nav-capsule {
+/* Fixed navbar, mirroring the landing page: fully transparent at the top
+   (brand left, one small theme pill right), then a blurry glass bar that
+   narrows and gathers the page links once the page is scrolled. */
+.site-nav {
+  --nav-ink: #ffffff;
+  --nav-control-border: rgba(255, 255, 255, 0.22);
+  --nav-control-hover: rgba(255, 255, 255, 0.08);
+  --nav-glass: rgba(255, 255, 255, 0.12);
+  --nav-glass-border: rgba(255, 255, 255, 0.22);
+  --nav-shadow:
+    0 14px 38px rgba(3, 8, 18, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   position: fixed;
-  top: 16px;
+  z-index: 50;
+  top: max(10px, env(safe-area-inset-top, 10px));
   left: 0;
   right: 0;
-  max-width: 1200px;
+  padding-left: max(16px, env(safe-area-inset-left, 16px));
+  padding-right: max(16px, env(safe-area-inset-right, 16px));
+  pointer-events: none;
+}
+html[data-theme="light"] .site-nav {
+  --nav-ink: #1c2434;
+  --nav-control-border: rgba(28, 36, 52, 0.14);
+  --nav-control-hover: rgba(28, 36, 52, 0.06);
+  --nav-glass: rgba(255, 255, 255, 0.66);
+  --nav-glass-border: rgba(28, 36, 52, 0.12);
+  --nav-shadow:
+    0 14px 38px rgba(21, 35, 58, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.nav-inner {
+  width: min(100%, 1600px);
+  min-height: 58px;
   margin: 0 auto;
-  z-index: 50;
-  padding: 0 16px;
-  transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.nav-capsule--hidden {
-  transform: translateY(-120%);
-  opacity: 0;
-}
-.nav-capsule-inner {
-  width: 100%;
-  padding: 0 8px;
-  height: 60px;
+  padding: 0 16px 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  color: var(--nav-ink);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition:
+    width 300ms ease,
+    min-height 300ms ease,
+    background 300ms ease,
+    border-color 300ms ease,
+    box-shadow 300ms ease,
+    backdrop-filter 300ms ease;
+  pointer-events: auto;
 }
-.nav-logo-pill {
-  display: flex;
+.site-nav.is-scrolled .nav-inner {
+  width: min(100%, 1200px);
+  min-height: 52px;
+  border-color: var(--nav-glass-border);
+  background: var(--nav-glass);
+  box-shadow: var(--nav-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+.nav-brand {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  border-radius: 50px;
-  padding: 5px 16px 5px 5px;
-  backdrop-filter: blur(10px);
+  gap: 9px;
+  color: var(--nav-ink);
   text-decoration: none;
-  transition: border-color 0.3s ease, background 0.3s ease;
-  cursor: pointer;
+  white-space: nowrap;
 }
-.nav-logo-pill:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+.nav-brand-mark {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nav-ink);
 }
-.nav-pill {
+.nav-brand-name {
+  overflow: hidden;
+  color: var(--nav-ink);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-overflow: ellipsis;
+}
+.nav-brand-tag {
+  padding: 4px 7px;
+  color: var(--bg);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--nav-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+.nav-actions {
+  min-width: 0;
   display: flex;
   align-items: center;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  border-radius: 50px;
-  padding: 5px;
-  gap: 4px;
-  backdrop-filter: blur(10px);
+  gap: 8px;
 }
-.pill-link {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 8px 12px;
-  border-radius: 50px;
-  transition: color 0.2s, background 0.2s;
-  display: inline-flex;
+.nav-links {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  cursor: pointer;
+  gap: 8px;
+  transition:
+    opacity 240ms ease,
+    transform 240ms ease,
+    visibility 240ms ease;
 }
-.pill-link:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+.site-nav.is-at-top .nav-links {
+  transform: translateY(-5px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.pill-cta {
-  background: transparent;
-  color: var(--text-muted);
-  padding: 7px;
+.nav-action-link {
   height: 34px;
-  width: 34px;
-  border-radius: 50%;
-  border: none;
-  transition: color 0.2s, background 0.2s, transform 0.2s;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  gap: 7px;
+  color: var(--nav-ink);
+  border: 1px solid var(--nav-control-border);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
 }
-.pill-cta:hover {
+.nav-action-link:hover {
+  border-color: color-mix(in srgb, var(--nav-ink) 40%, transparent);
+  background: var(--nav-control-hover);
+  transform: translateY(-1px);
+}
+.nav-theme-pill {
+  width: 38px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nav-ink);
+  border: 1px solid var(--nav-control-border);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    width 300ms ease,
+    height 300ms ease,
+    color 180ms ease,
+    background 180ms ease,
+    border-color 180ms ease;
+}
+.nav-theme-pill:hover {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--nav-control-hover);
+}
+.site-nav.is-scrolled .nav-theme-pill {
+  width: 34px;
+  height: 34px;
+  border-color: transparent;
+}
+.nav-brand:focus-visible,
+.nav-action-link:focus-visible,
+.nav-theme-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .nav-inner {
+    min-height: 54px;
+    padding: 0 8px 0 10px;
+    gap: 10px;
+  }
+  .site-nav.is-scrolled .nav-inner {
+    min-height: 50px;
+  }
+  .nav-brand-name {
+    font-size: 15px;
+  }
+  .nav-brand-tag {
+    display: none;
+  }
+  .nav-action-label {
+    display: none;
+  }
+  .nav-action-link {
+    width: 36px;
+    padding: 0;
+    border-color: transparent;
+  }
 }
 
 /* Modal entrance (same curve as the CyberSec modals). */
@@ -465,7 +679,9 @@ html {
   html {
     scroll-behavior: auto;
   }
-  .nav-capsule {
+  .nav-inner,
+  .nav-links,
+  .nav-theme-pill {
     transition: none;
   }
 }

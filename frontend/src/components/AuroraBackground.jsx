@@ -146,7 +146,7 @@ export default function AuroraBackground() {
     // One putImageData per call; nothing is allocated in here.
     const draw = () => {
       if (!image) return;
-      const data = image.data;
+      const pixels = image.data;
       const w = width, h = height, t = phase, p = palette;
       const bR = p[0], bG = p[1], bB = p[2];
       const mR = p[3], mG = p[4], mB = p[5];
@@ -190,10 +190,10 @@ export default function AuroraBackground() {
 
           // Soft edge vignette: 0.90 at the rim, 1.0 inside.
           const k = 0.9 + 0.1 * (colEdge[x] * ev);
-          data[i++] = r * k;
-          data[i++] = g * k;
-          data[i++] = b * k;
-          data[i++] = 255;
+          pixels[i++] = r * k;
+          pixels[i++] = g * k;
+          pixels[i++] = b * k;
+          pixels[i++] = 255;
         }
       }
 

@@ -3,8 +3,10 @@ import "../styles/global.css";
 import Navbar from "../components/Navbar.jsx";
 import Footer from "../components/Footer.jsx";
 import ParticleBackground from "../components/ParticleBackground.jsx";
+import AuroraBackground from "../components/AuroraBackground.jsx";
 
-// Shared page shell: head + theme init, fixed background layers, capsule
+// Shared page shell: head + theme init, background layers (fixed grid and
+// particles, plus the aurora anchored to the top of the page), capsule
 // navbar, and a full-height main column with the footer pinned to the bottom.
 // Every page renders inside <main> via the default slot.
 interface Props {
@@ -39,6 +41,7 @@ const { title, description } = Astro.props;
   </head>
   <body class="flex min-h-screen flex-col bg-bg text-text">
     <div class="bg-grid" aria-hidden="true"></div>
+    <AuroraBackground client:load />
     <ParticleBackground client:load />
     <Navbar client:load />
     <main class="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-28 sm:px-6">
