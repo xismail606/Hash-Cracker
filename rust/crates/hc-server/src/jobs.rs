@@ -356,7 +356,9 @@ pub async fn submit_audit(
         Some(text) => {
             let path = temp_dir.path().join(format!("{job_id}-hashlist.txt"));
             if std::fs::write(&path, &text).is_err() {
-                return bad_request("Invalid hashlist: the upload could not be stored temporarily.");
+                return bad_request(
+                    "Invalid hashlist: the upload could not be stored temporarily.",
+                );
             }
             Some(path)
         }
@@ -673,9 +675,9 @@ fn build_source(job: &Job) -> Result<(Source, Option<u128>), String> {
             let mut source = Source::Dictionary(dict);
             if rules_name != "none" {
                 let variants_for = resolve_rules_preset(rules_name).map_err(|e| e.0)?;
-                let budget = job.budget.ok_or_else(|| {
-                    "Stored rule-expansion budget is invalid.".to_string()
-                })?;
+                let budget = job
+                    .budget
+                    .ok_or_else(|| "Stored rule-expansion budget is invalid.".to_string())?;
                 if budget < 1 {
                     return Err("Stored rule-expansion budget is invalid.".to_string());
                 }
@@ -834,8 +836,7 @@ fn persist_paused(job: &Arc<Job>, paused_dir: PathBuf, resume: &ResumeState) {
     // finds them.
     if let Some(path) = &moved_wordlist {
         *job.wordlist_path.lock().expect("wordlist path") = Some(path.clone());
-        if let RunParams::Dictionary { wordlist, .. } =
-            &mut *job.params.lock().expect("job params")
+        if let RunParams::Dictionary { wordlist, .. } = &mut *job.params.lock().expect("job params")
         {
             *wordlist = path.clone();
         }
@@ -958,9 +959,8 @@ fn finalize_terminal_single(job: &Arc<Job>, db_path: PathBuf, result: engine::Ru
             );
             *job.state.lock().expect("job state") = "storage_error".to_string();
         } else {
-            *job.error.lock().expect("job error") = Some(
-                "The run finished but could not be recorded in local history.".to_string(),
-            );
+            *job.error.lock().expect("job error") =
+                Some("The run finished but could not be recorded in local history.".to_string());
             *job.state.lock().expect("job state") = result.status.to_string();
         }
     } else {
@@ -1157,9 +1157,7 @@ pub fn restore_paused_jobs(state: &SharedState) {
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let stale = parse_started_at(started_at)
-            .map(|parsed| {
-                (now - parsed).whole_days() > PAUSED_JOB_RETENTION_DAYS as i64
-            })
+            .map(|parsed| (now - parsed).whole_days() > PAUSED_JOB_RETENTION_DAYS as i64)
             .unwrap_or(false);
         if index > 0 && stale {
             let _ = std::fs::remove_file(path);
@@ -1262,7 +1260,10 @@ fn restore_job_from_record(record: &serde_json::Value) -> Option<Job> {
             .get("target_hash")
             .and_then(|v| v.as_str())
             .map(String::from),
-        salt: record.get("salt").and_then(|v| v.as_str()).map(String::from),
+        salt: record
+            .get("salt")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         workers: record.get("workers").and_then(|v| v.as_u64()).unwrap_or(4) as usize,
         budget: record.get("budget").and_then(|v| v.as_u64()),
         total_space: None,

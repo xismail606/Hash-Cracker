@@ -26,13 +26,19 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import cast
 
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 
 from .algorithms import (
+    ALGORITHM_FAMILIES,
     ALGORITHM_LABELS,
     ALGORITHM_LENGTHS,
     ALGORITHM_NAMES,
+    ALGORITHM_SYNTAX,
+    FAMILIES,
+    HASHCAT_MODES,
     HashInputError,
     assess_hash,
     is_adaptive,
@@ -118,6 +124,9 @@ def create_app(
         static_url_path="/assets",
     )
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + (1024 * 1024)
+    # Key order is part of the API contract (contracts/api.md): the catalog
+    # objects must be emitted in registry order, not alphabetically.
+    cast(DefaultJSONProvider, app.json).sort_keys = False
 
     @app.errorhandler(413)
     def upload_too_large(_error):
@@ -358,6 +367,9 @@ def create_app(
                     if is_salted(name)
                     else "fast"
                 ),
+                "family": ALGORITHM_FAMILIES[name],
+                "hashcat_mode": HASHCAT_MODES[name],
+                "syntax": ALGORITHM_SYNTAX[name],
             }
             for name in ALGORITHM_NAMES
         ]
@@ -365,6 +377,9 @@ def create_app(
             {
                 "algorithms": algorithms,
                 "labels": dict(ALGORITHM_LABELS),
+                "families": [
+                    {"name": name, "label": label} for name, label in FAMILIES
+                ],
                 "salted_by_length": salted_by_length,
                 "charset_presets": list_charset_presets(),
                 "rules_presets": list_rules_presets(),

@@ -21,6 +21,9 @@ pub struct HashAssessment {
     pub normalized: String,
     pub compatible_algorithms: Vec<&'static str>,
     pub ambiguous: bool,
+    /// True when the value was recognized as a stored hash string (a prefix
+    /// signature or a strict structure detector) rather than a bare digest.
+    pub signature: bool,
 }
 
 /// Trim outer whitespace and lowercase, rejecting empty or non-hex values.
@@ -50,16 +53,66 @@ fn normalize_hash(value: &str) -> Result<String, HashInputError> {
     Ok(trimmed.to_lowercase())
 }
 
-/// `assess_hash`: adaptive prefixes first, then strict hex + length groups.
+/// Refuse neighbouring notations the tool cannot audit (contracts §3 Step 1).
+pub(crate) fn neighbour_error(trimmed: &str) -> Result<(), HashInputError> {
+    if trimmed.starts_with("$argon2") && !trimmed.starts_with("$argon2id$") {
+        return Err(HashInputError(
+            "Only the Argon2id variant ($argon2id$) is supported.".to_string(),
+        ));
+    }
+    if trimmed.starts_with("$gy$") {
+        return Err(HashInputError(
+            "gost-yescrypt ($gy$) is not supported.".to_string(),
+        ));
+    }
+    if trimmed.starts_with("$krb5") {
+        let fields: Vec<&str> = trimmed.split('$').collect();
+        let kind = match fields.get(1) {
+            Some(name) if fields.len() > 2 => format!("${name}$"),
+            _ => String::new(),
+        };
+        if kind != "$krb5tgs$" && kind != "$krb5asrep$" {
+            return Err(HashInputError(
+                "Only Kerberos 5 TGS-REP and AS-REP tickets (etype 23) are supported.".to_string(),
+            ));
+        }
+        let etype = fields.get(2).copied().unwrap_or("");
+        if !etype.is_empty() && etype.bytes().all(|b| b.is_ascii_digit()) && etype != "23" {
+            return Err(HashInputError(format!(
+                "Kerberos etype {etype} is not supported; only etype 23 is."
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn signature_assessment(value: &str, algorithm: &'static str) -> HashAssessment {
+    HashAssessment {
+        submitted: value.to_string(),
+        normalized: value.trim().to_string(),
+        compatible_algorithms: vec![algorithm],
+        ambiguous: false,
+        signature: true,
+    }
+}
+
+/// `assess_hash`: neighbour errors, prefix signatures, structure detectors,
+/// then strict hex + length groups.
 pub fn assess_hash(value: &str) -> Result<HashAssessment, HashInputError> {
     let trimmed_probe = value.trim();
-    if let Some(format) = formats::adaptive_by_prefix(trimmed_probe) {
-        return Ok(HashAssessment {
-            submitted: value.to_string(),
-            normalized: trimmed_probe.to_string(),
-            compatible_algorithms: vec![format.name],
-            ambiguous: false,
-        });
+    neighbour_error(trimmed_probe)?;
+    if let Some(format) = formats::prefix_signature(trimmed_probe) {
+        return Ok(signature_assessment(value, format.name));
+    }
+    match crate::structured::detect_structured(trimmed_probe) {
+        Ok(Some(algorithm)) => {
+            let name = formats::format_by_name(algorithm)
+                .map(|f| f.name)
+                .expect("detected algorithm missing from registry");
+            return Ok(signature_assessment(value, name));
+        }
+        Ok(None) => {}
+        Err(error) => return Err(HashInputError(error.message())),
     }
     let normalized = normalize_hash(value)?;
     let length = normalized.chars().count();
@@ -84,16 +137,34 @@ pub fn assess_hash(value: &str) -> Result<HashAssessment, HashInputError> {
         normalized,
         ambiguous: candidates.len() > 1,
         compatible_algorithms: candidates,
+        signature: false,
     })
 }
 
 /// `select_algorithm`: validate a submitted hash against an explicit choice
 /// (or pick the unambiguous format). Returns the assessment and the resolved
 /// algorithm name.
+fn validate_structured(value: &str, algorithm: &str) -> Result<HashAssessment, HashInputError> {
+    let name = formats::format_by_name(algorithm)
+        .map(|f| f.name)
+        .expect("structured algorithm missing from registry");
+    crate::structured::parse_target(name, value.trim())
+        .map_err(|error| HashInputError(error.message()))?;
+    Ok(signature_assessment(value, name))
+}
+
 pub fn select_algorithm(
     value: &str,
     algorithm: Option<&str>,
 ) -> Result<(HashAssessment, String), HashInputError> {
+    // A self-contained format is parsed strictly whatever the value looks like.
+    if let Some(choice) = algorithm {
+        let normalized = choice.trim().to_lowercase();
+        if crate::structured::is_structured(&normalized) {
+            let assessment = validate_structured(value, &normalized)?;
+            return Ok((assessment, normalized));
+        }
+    }
     let assessment = assess_hash(value)?;
     let algorithm = match algorithm {
         None => {
@@ -117,6 +188,12 @@ pub fn select_algorithm(
             algorithm
         ))
     })?;
+    if crate::structured::is_structured(&algorithm) {
+        // Recognized by its prefix or by a detector; validate as strictly as
+        // an explicit selection.
+        let assessment = validate_structured(value, &algorithm)?;
+        return Ok((assessment, algorithm));
+    }
     if format.is_adaptive() {
         // The target is the full hash string; length checks do not apply.
         return Ok((assessment, algorithm));
@@ -134,7 +211,9 @@ pub fn select_algorithm(
             assessment.normalized.len()
         )));
     }
-    if !assessment.compatible_algorithms.contains(&algorithm.as_str())
+    if !assessment
+        .compatible_algorithms
+        .contains(&algorithm.as_str())
         && !format.is_salted()
     {
         let list = assessment.compatible_algorithms.join(", ");
@@ -166,10 +245,7 @@ mod tests {
     #[test]
     fn ambiguous_32_hex() {
         let a = assess_hash("8743B52063CD84097A65D1633F5C74F5").unwrap();
-        assert_eq!(
-            a.compatible_algorithms,
-            vec!["md5", "ntlm", "md4", "lm"]
-        );
+        assert_eq!(a.compatible_algorithms, vec!["md5", "ntlm", "md4", "lm"]);
         assert!(a.ambiguous);
         assert_eq!(a.normalized, "8743b52063cd84097a65d1633f5c74f5");
     }
@@ -222,7 +298,12 @@ mod tests {
         // SHA-1 value claimed as sha256.
         let err = select_algorithm("a9993e364706816aba3e25717850c26c9cd0d89d", Some("sha256"))
             .unwrap_err();
-        assert!(err.0.starts_with("The hash does not match the sha256 format"), "{}", err.0);
+        assert!(
+            err.0
+                .starts_with("The hash does not match the sha256 format"),
+            "{}",
+            err.0
+        );
     }
 
     #[test]
@@ -236,7 +317,11 @@ mod tests {
     #[test]
     fn unsupported_algorithm_message() {
         let err = select_algorithm("8743b52063cd84097a65d1633f5c74f5", Some("foo")).unwrap_err();
-        assert!(err.0.starts_with("Unsupported algorithm 'foo'."), "{}", err.0);
+        assert!(
+            err.0.starts_with("Unsupported algorithm 'foo'."),
+            "{}",
+            err.0
+        );
     }
 
     #[test]

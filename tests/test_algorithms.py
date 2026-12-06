@@ -39,9 +39,9 @@ class TestAssessHash:
             ("8743b52063cd84097a65d1633f5c74f5", ("md5", "ntlm", "md4", "lm")),  # 32 hex
             ("b89eaac7e61417341b710b727768294d0e6a277b", ("sha1", "ripemd160")),  # 40 hex
             ("e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198", ("sha224", "sha512_224")),
-            ("1" * 64, ("sha256", "sha512_256")),
+            ("1" * 64, ("sha256", "sha512_256", "sha3_256")),
             ("2" * 96, ("sha384",)),
-            ("3" * 128, ("sha512",)),
+            ("3" * 128, ("sha512", "sha3_512")),
         ],
     )
     def test_shape_mapping(self, value, expected):

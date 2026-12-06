@@ -3,6 +3,21 @@
 // /changelog page and any future quick-view UI read from here.
 export const CHANGELOG = [
   {
+    version: "v3.2.0",
+    date: "2026-12-06",
+    title: "Hash Format Expansion — Phase 12",
+    items: [
+      "20 new formats (43 total): SHA3-256/512, md5crypt/sha256crypt/yescrypt, PBKDF2 ×3, Django ×2, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2id, NetNTLMv1/v2, Kerberos TGS/AS-REP etype 23, WPA/WPA2 PMKID/EAPOL",
+      "Every format carries family, hashcat_mode, and syntax; /api/formats exposes a top-level families array",
+      "Strict structured parsing per format with contract-pinned rejection messages (Python structured + Rust kdf/crypt/windows/wpa)",
+      "Identification: neighbour errors, ordered prefix signatures, structure detectors, signature flag on stored hashes",
+      "Hashlist rule §6: neighbour → prefix signature → detector → explicit prefix → bare hex; self-contained formats verified per candidate",
+      "Shared vector contract fixture validated by both backends (tests/fixtures/hash_format_vectors.json)",
+      "identify prints Hash signature: <LABEL> (full stored hash string) on both CLIs",
+      "Rust candidates.rs line resolution follows contract §6 ordering instead of naive split_once(':')",
+    ],
+  },
+  {
     version: "v3.0.0",
     date: "2026-11-17",
     title: "Maintenance Round",

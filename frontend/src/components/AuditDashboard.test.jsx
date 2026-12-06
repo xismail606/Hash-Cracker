@@ -5,8 +5,18 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import AuditDashboard from "./AuditDashboard.jsx";
 
 const FORMATS_PAYLOAD = {
-  algorithms: [{ name: "md5", label: "MD5 (server)", kind: "fast" }],
-  labels: { md5: "MD5 (server)" },
+  algorithms: [
+    { name: "md5", label: "MD5 (server)", kind: "fast", family: "common", hashcat_mode: 0, syntax: "32 hexadecimal characters" },
+    { name: "sha256", label: "SHA-256 (server)", kind: "fast", family: "common", hashcat_mode: 1400, syntax: "64 hexadecimal characters" },
+    { name: "bcrypt", label: "bcrypt (server)", kind: "adaptive", family: "password_hashing", hashcat_mode: 3200, syntax: "$2… full stored hash string" },
+    { name: "wpa", label: "WPA/WPA2 (server)", kind: "adaptive", family: "wireless", hashcat_mode: 22000, syntax: "WPA*<type>*<mic>*<ap mac>*<station mac>*<essid>[*…]" },
+  ],
+  labels: { md5: "MD5 (server)", sha256: "SHA-256 (server)", bcrypt: "bcrypt (server)", wpa: "WPA/WPA2 (server)" },
+  families: [
+    { name: "common", label: "Common hashes" },
+    { name: "password_hashing", label: "Password hashing (KDF)" },
+    { name: "wireless", label: "Wi-Fi" },
+  ],
   salted_by_length: {},
   charset_presets: [{ name: "lower", label: "lowercase a-z" }],
   rules_presets: [{ name: "none", label: "Server-only no-rules label" }],
@@ -95,6 +105,51 @@ describe("AuditDashboard", () => {
     );
 
     expect((await screen.findAllByText("MD5 (server)")).length).toBeGreaterThan(0);
+  });
+
+  test("renders the family-grouped format picker with syntax hints from /api/formats", async () => {
+    installFetch({
+      identify: {
+        valid: true,
+        ambiguous: false,
+        normalized: { length: 32 },
+        compatible_algorithms: ["md5", "bcrypt", "wpa"],
+      },
+    });
+    render(<AuditDashboard />);
+
+    const user = userEvent.setup();
+    await user.type(
+      screen.getAllByPlaceholderText(/32-character/i)[0],
+      "8743b52063cd84097a65d1633f5c74f5",
+    );
+    await user.click(screen.getAllByRole("button", { name: /identify format/i })[0]);
+
+    // Family group headers are rendered from the server families array.
+    expect(await screen.findByText("Common hashes")).toBeInTheDocument();
+    expect(await screen.findByText("Password hashing (KDF)")).toBeInTheDocument();
+    expect(await screen.findByText("Wi-Fi")).toBeInTheDocument();
+
+    // Each chip shows its label and syntax hint (label appears in the
+    // compatibility line and in the chip, so match all occurrences).
+    expect(
+      (await screen.findAllByText("MD5 (server)")).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("32 hexadecimal characters")).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText("bcrypt (server)")).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("$2… full stored hash string")).toBeInTheDocument();
+
+    // All shown formats are compatible and selectable.
+    const md5Chip = await screen.findByRole("radio", { name: "MD5 (server)" });
+    expect(md5Chip).not.toBeDisabled();
+    const bcryptChip = await screen.findByRole("radio", { name: "bcrypt (server)" });
+    expect(bcryptChip).not.toBeDisabled();
+    // Incompatible formats are not shown at all.
+    expect(
+      screen.queryByRole("radio", { name: "SHA-256 (server)" })
+    ).not.toBeInTheDocument();
   });
 
   test("a full brute-force start posts the expected multipart fields", async () => {

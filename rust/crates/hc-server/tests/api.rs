@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
+use hc_history::Store;
 use hc_server::app::{self, AppState};
 use hc_server::jobs::JobRegistry;
-use hc_history::Store;
 use tower::util::ServiceExt;
 
 fn test_state() -> Arc<AppState> {
@@ -43,7 +43,11 @@ async fn get_json(router: &axum::Router, uri: &str) -> (StatusCode, serde_json::
 }
 
 /// Build a multipart body for POST /api/audits.
-fn multipart_body(fields: &[(&str, &str)], wordlist: Option<&str>, hashlist: Option<&str>) -> (String, Vec<u8>) {
+fn multipart_body(
+    fields: &[(&str, &str)],
+    wordlist: Option<&str>,
+    hashlist: Option<&str>,
+) -> (String, Vec<u8>) {
     let boundary = "testboundary123";
     let mut body = Vec::new();
     for (name, value) in fields {
@@ -125,7 +129,7 @@ async fn formats_payload_matches_contract() {
     let (status, value) = get_json(&router, "/api/formats").await;
     assert_eq!(status, StatusCode::OK);
     let algorithms = value["algorithms"].as_array().unwrap();
-    assert_eq!(algorithms.len(), 23);
+    assert_eq!(algorithms.len(), 43);
     assert_eq!(algorithms[0]["name"], "md5");
     assert_eq!(algorithms[2]["name"], "ntlm");
     assert_eq!(algorithms[2]["kind"], "fast");
@@ -133,8 +137,39 @@ async fn formats_payload_matches_contract() {
     assert_eq!(algorithms[20]["kind"], "adaptive");
     assert_eq!(algorithms[9]["name"], "md5_pass_salt");
     assert_eq!(algorithms[9]["kind"], "salted");
+    assert_eq!(algorithms[42]["name"], "wpa");
+    assert_eq!(algorithms[42]["kind"], "adaptive");
+    // Phase 12 metadata is pinned against the Python backend (index 23 onward).
+    assert_eq!(algorithms[23]["name"], "sha3_256");
+    assert_eq!(algorithms[23]["family"], "common");
+    assert_eq!(algorithms[23]["hashcat_mode"], 17400);
+    assert_eq!(algorithms[23]["syntax"], "64 hexadecimal characters");
+    assert_eq!(algorithms[25]["name"], "md5crypt");
+    assert_eq!(algorithms[25]["family"], "linux");
+    assert_eq!(algorithms[25]["kind"], "adaptive");
+    assert_eq!(algorithms[26]["name"], "sha256crypt");
+    assert_eq!(algorithms[26]["family"], "linux");
+    assert_eq!(algorithms[38]["name"], "netntlmv1");
+    assert_eq!(algorithms[38]["family"], "windows");
+    assert_eq!(algorithms[39]["name"], "netntlmv2");
+    assert_eq!(algorithms[39]["family"], "windows");
+    assert_eq!(algorithms[40]["name"], "krb5tgs");
+    assert_eq!(algorithms[40]["family"], "windows");
+    assert_eq!(algorithms[41]["name"], "krb5asrep");
+    assert_eq!(algorithms[41]["family"], "windows");
+    assert_eq!(algorithms[42]["family"], "wireless");
+    assert_eq!(algorithms[42]["hashcat_mode"], 22000);
+    // hashcat has no mode for these.
+    assert_eq!(algorithms[35]["hashcat_mode"], serde_json::Value::Null); // aspnet_identity_v3
     assert_eq!(value["labels"]["md5"], "MD5");
     assert_eq!(value["labels"]["md5_pass_salt"], "md5($pass.$salt)");
+    // Top-level families, in display order.
+    let families = value["families"].as_array().unwrap();
+    assert_eq!(families.len(), 7);
+    assert_eq!(families[0]["name"], "common");
+    assert_eq!(families[0]["label"], "Common hashes");
+    assert_eq!(families[6]["name"], "wireless");
+    assert_eq!(families[6]["label"], "Wi-Fi");
     let salted = value["salted_by_length"].as_object().unwrap();
     assert!(salted.contains_key("32"));
     assert_eq!(salted["32"].as_array().unwrap().len(), 2);
@@ -168,10 +203,7 @@ async fn identify_shapes() {
         value["compatible_algorithms"],
         serde_json::json!(["md5", "ntlm", "md4", "lm"])
     );
-    assert_eq!(
-        value["normalized"],
-        "8743b52063cd84097a65d1633f5c74f5"
-    );
+    assert_eq!(value["normalized"], "8743b52063cd84097a65d1633f5c74f5");
 
     // Adaptive prefix.
     let body = serde_json::json!({"hash": "$2b$12$abcdefghijklmnop"});
@@ -184,8 +216,91 @@ async fn identify_shapes() {
         .await
         .unwrap();
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(value["compatible_algorithms"], serde_json::json!(["bcrypt"]));
+    assert_eq!(
+        value["compatible_algorithms"],
+        serde_json::json!(["bcrypt"])
+    );
     assert_eq!(value["ambiguous"], false);
+
+    // Phase 12 prefix signatures are identified with signature:true.
+    let cases: Vec<(&str, serde_json::Value)> = vec![
+        (
+            "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD",
+            serde_json::json!(["yescrypt"]),
+        ),
+        (
+            "$argon2id$v=19$m=1024,t=2,p=1$c2FsdGx0$dGVzdFRhZ0RhdGE=",
+            serde_json::json!(["argon2id"]),
+        ),
+        (
+            "WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*fc690c158264*f4747f87f9f4*686173686361742d6573736964***",
+            serde_json::json!(["wpa"]),
+        ),
+        (
+            "SCRYPT:16:1:1:c2FsdA==:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            serde_json::json!(["scrypt"]),
+        ),
+        (
+            "pbkdf2_sha256$1000$salt$cGhlY2s=",
+            serde_json::json!(["django_pbkdf2_sha256"]),
+        ),
+        (
+            "$S$abcd1234saltabcdefghijklmnopqrstuvwxyz1234567890",
+            serde_json::json!(["drupal7"]),
+        ),
+    ];
+    for (hash_value, expected) in cases {
+        let body = serde_json::json!({"hash": hash_value});
+        let request = Request::post("/api/identify")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{hash_value}");
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["valid"], true, "{hash_value}");
+        assert_eq!(value["signature"], true, "{hash_value}");
+        assert_eq!(value["compatible_algorithms"], expected, "{hash_value}");
+        assert!(!value["ambiguous"].as_bool().unwrap(), "{hash_value}");
+    }
+
+    // Neighbour notations are refused explicitly.
+    let neighbour_cases: Vec<(&str, &str)> = vec![
+        (
+            "$argon2d$v=19$m=65536,t=3,p=1$salt$tag",
+            "Only the Argon2id variant ($argon2id$) is supported.",
+        ),
+        (
+            "$gy$params$salt$digest",
+            "gost-yescrypt ($gy$) is not supported.",
+        ),
+        (
+            "$krb5tgs$18$svc$CORP$spn$checksum$edata",
+            "Kerberos etype 18 is not supported; only etype 23 is.",
+        ),
+        (
+            "$krb5pa$23$foo",
+            "Only Kerberos 5 TGS-REP and AS-REP tickets (etype 23) are supported.",
+        ),
+    ];
+    for (hash_value, expected) in neighbour_cases {
+        let body = serde_json::json!({"hash": hash_value});
+        let request = Request::post("/api/identify")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{hash_value}");
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["valid"], false, "{hash_value}");
+        assert_eq!(value["error"], expected, "{hash_value}");
+    }
 
     // Non-hex error carries valid:false.
     let body = serde_json::json!({"hash": "zzzz"});
@@ -295,7 +410,11 @@ async fn submit_validation_messages() {
 
     // Missing acknowledgement.
     let (boundary, body) = multipart_body(
-        &[("mode", "dictionary"), ("algorithm", "md5"), ("hash", "8743b52063cd84097a65d1633f5c74f5")],
+        &[
+            ("mode", "dictionary"),
+            ("algorithm", "md5"),
+            ("hash", "8743b52063cd84097a65d1633f5c74f5"),
+        ],
         Some("x\n"),
         None,
     );
@@ -333,7 +452,10 @@ async fn submit_validation_messages() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(value["error"], "Mode must be 'dictionary' or 'brute-force'.");
+    assert_eq!(
+        value["error"],
+        "Mode must be 'dictionary' or 'brute-force'."
+    );
 
     // Unknown algorithm.
     let (boundary, body) = multipart_body(
@@ -380,7 +502,10 @@ async fn submit_validation_messages() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(value["error"], "Dictionary mode requires a wordlist upload.");
+    assert_eq!(
+        value["error"],
+        "Dictionary mode requires a wordlist upload."
+    );
 
     // Salt on unsalted algorithm.
     let (boundary, body) = multipart_body(
@@ -403,10 +528,7 @@ async fn submit_validation_messages() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        value["error"],
-        "Algorithm md5 does not take a salt."
-    );
+    assert_eq!(value["error"], "Algorithm md5 does not take a salt.");
 
     // Hashlist with salt.
     let (boundary, body) = multipart_body(
@@ -434,10 +556,7 @@ async fn submit_validation_messages() {
 
     // Ambiguous hashlist line.
     let (boundary, body) = multipart_body(
-        &[
-            ("acknowledge_retention", "true"),
-            ("mode", "dictionary"),
-        ],
+        &[("acknowledge_retention", "true"), ("mode", "dictionary")],
         Some("hashcat\n"),
         Some("8743b52063cd84097a65d1633f5c74f5\n"),
     );
@@ -450,7 +569,59 @@ async fn submit_validation_messages() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(value["error"].as_str().unwrap().starts_with("Invalid hashlist: Hashlist line 1:"));
+    assert!(value["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("Invalid hashlist: Hashlist line 1:"));
+
+    // A malformed Phase 12 structured target is refused at validation.
+    let (boundary, body) = multipart_body(
+        &[
+            ("acknowledge_retention", "true"),
+            ("mode", "dictionary"),
+            ("algorithm", "yescrypt"),
+            ("hash", "$y$bad$params$salt$digest"),
+        ],
+        Some("hashcat\n"),
+        None,
+    );
+    let (status, value) = post_with_csrf(
+        &router,
+        "/api/audits",
+        &token,
+        body,
+        &format!("multipart/form-data; boundary={boundary}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(value["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("The hash value is not a valid yescrypt hash:"));
+
+    // A valid Phase 12 structured target is accepted whole-line (no salt needed).
+    let (boundary, body) = multipart_body(
+        &[
+            ("acknowledge_retention", "true"),
+            ("mode", "dictionary"),
+            ("algorithm", "sha256crypt"),
+            (
+                "hash",
+                "$5$rounds=1000$saltsalt$wGeUSDOE/Uw/jhI33DfDJUXMTHphPI5TR.VgUlwDYF8",
+            ),
+        ],
+        Some("hashcat\n"),
+        None,
+    );
+    let (status, _value) = post_with_csrf(
+        &router,
+        "/api/audits",
+        &token,
+        body,
+        &format!("multipart/form-data; boundary={boundary}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
 }
 
 #[tokio::test]
@@ -460,9 +631,7 @@ async fn audit_pause_resume_flow() {
     let token = session_token(&router).await;
 
     // A big wordlist so the run is still going when we pause.
-    let words: String = (0..200_000)
-        .map(|i| format!("w{i:06}\n"))
-        .collect();
+    let words: String = (0..200_000).map(|i| format!("w{i:06}\n")).collect();
     let (boundary, body) = multipart_body(
         &[
             ("acknowledge_retention", "true"),
@@ -526,8 +695,7 @@ async fn audit_pause_resume_flow() {
     }
     assert!(sidecar.is_some(), "sidecar record missing");
     let record: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(sidecar.as_ref().unwrap()).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(sidecar.as_ref().unwrap()).unwrap()).unwrap();
     assert_eq!(record["job_id"], job_id);
     assert_eq!(record["mode"], "dictionary");
     assert!(record["resume_state"]["skip_source"].is_u64());
@@ -544,7 +712,10 @@ async fn audit_pause_resume_flow() {
     assert_eq!(status, StatusCode::OK, "{value}");
     assert_eq!(value["resumed"], true);
     assert_eq!(value["state"], "running");
-    assert!(!sidecar.as_ref().unwrap().exists(), "sidecar deleted on resume");
+    assert!(
+        !sidecar.as_ref().unwrap().exists(),
+        "sidecar deleted on resume"
+    );
 
     // Run to terminal (no_match: empty-string target never matches).
     let mut terminal = serde_json::Value::Null;
@@ -592,8 +763,12 @@ async fn single_slot_conflict_is_409() {
 
     // A long-running job (large wordlist, slow digest).
     let words: String = (0..50_000)
-        .map(|i| format!("w{i:06}
-"))
+        .map(|i| {
+            format!(
+                "w{i:06}
+"
+            )
+        })
         .collect();
     let (boundary, body) = multipart_body(
         &[
@@ -624,8 +799,10 @@ async fn single_slot_conflict_is_409() {
             ("algorithm", "md5"),
             ("hash", "8743b52063cd84097a65d1633f5c74f5"),
         ],
-        Some("x
-"),
+        Some(
+            "x
+",
+        ),
         None,
     );
     let (status, value) = post_with_csrf(
@@ -643,7 +820,7 @@ async fn single_slot_conflict_is_409() {
     );
 
     // Clean up: cancel the first job.
-    let (status, value) = post_with_csrf(
+    let (status, _value) = post_with_csrf(
         &router,
         &format!("/api/audits/{first_id}/cancel"),
         &token,
@@ -666,8 +843,10 @@ async fn single_slot_conflict_is_409() {
                     ("algorithm", "md5"),
                     ("hash", "8743b52063cd84097a65d1633f5c74f5"),
                 ],
-                Some("x
-"),
+                Some(
+                    "x
+",
+                ),
                 None,
             );
             let (status, _) = post_with_csrf(
@@ -694,9 +873,7 @@ async fn cancel_running_job() {
     let router = app(Arc::clone(&state));
     let token = session_token(&router).await;
 
-    let words: String = (0..50_000)
-        .map(|i| format!("w{i:06}\n"))
-        .collect();
+    let words: String = (0..50_000).map(|i| format!("w{i:06}\n")).collect();
     let (boundary, body) = multipart_body(
         &[
             ("acknowledge_retention", "true"),
@@ -777,7 +954,9 @@ async fn history_clear_reports_deleted_count() {
 #[tokio::test]
 async fn export_csv_has_pinned_header() {
     let router = app(test_state());
-    let request = Request::get("/api/export?format=csv").body(Body::empty()).unwrap();
+    let request = Request::get("/api/export?format=csv")
+        .body(Body::empty())
+        .unwrap();
     let response = router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let content_type = response
@@ -817,7 +996,9 @@ async fn unlock_wrong_passphrase_is_403() {
         &router,
         "/api/history/unlock",
         &token,
-        serde_json::json!({"passphrase": "wrong-horse"}).to_string().into_bytes(),
+        serde_json::json!({"passphrase": "wrong-horse"})
+            .to_string()
+            .into_bytes(),
         "application/json",
     )
     .await;
@@ -829,7 +1010,9 @@ async fn unlock_wrong_passphrase_is_403() {
         &router,
         "/api/history/unlock",
         &token,
-        serde_json::json!({"passphrase": ""}).to_string().into_bytes(),
+        serde_json::json!({"passphrase": ""})
+            .to_string()
+            .into_bytes(),
         "application/json",
     )
     .await;
@@ -841,7 +1024,9 @@ async fn unlock_wrong_passphrase_is_403() {
         &router,
         "/api/history/unlock",
         &token,
-        serde_json::json!({"passphrase": "correct-horse"}).to_string().into_bytes(),
+        serde_json::json!({"passphrase": "correct-horse"})
+            .to_string()
+            .into_bytes(),
         "application/json",
     )
     .await;

@@ -96,9 +96,15 @@ pub fn build_router(state: SharedState) -> axum::Router {
         .route("/api/identify", post(crate::routes::identify))
         .route("/api/audits", post(crate::jobs::submit_audit))
         .route("/api/audits/{job_id}", get(crate::jobs::poll_audit))
-        .route("/api/audits/{job_id}/cancel", post(crate::jobs::cancel_audit))
+        .route(
+            "/api/audits/{job_id}/cancel",
+            post(crate::jobs::cancel_audit),
+        )
         .route("/api/audits/{job_id}/pause", post(crate::jobs::pause_audit))
-        .route("/api/audits/{job_id}/resume", post(crate::jobs::resume_audit))
+        .route(
+            "/api/audits/{job_id}/resume",
+            post(crate::jobs::resume_audit),
+        )
         .route("/api/history", get(crate::routes::history))
         .route("/api/history/unlock", post(crate::routes::history_unlock))
         .route("/api/export", get(crate::routes::export))
@@ -155,10 +161,7 @@ mod tests {
     #[tokio::test]
     async fn csrf_rejects_missing_token() {
         let mut headers = HeaderMap::new();
-        headers.insert(
-            header::COOKIE,
-            HeaderValue::from_static("pa_csrf=abc123"),
-        );
+        headers.insert(header::COOKIE, HeaderValue::from_static("pa_csrf=abc123"));
         let err = csrf_check(&headers, "127.0.0.1").expect("rejection expected");
         assert_eq!(err.status(), StatusCode::FORBIDDEN);
     }
@@ -176,7 +179,10 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(header::COOKIE, HeaderValue::from_static("pa_csrf=tok"));
         headers.insert("x-csrf-token", HeaderValue::from_static("tok"));
-        headers.insert(header::ORIGIN, HeaderValue::from_static("http://evil.example"));
+        headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://evil.example"),
+        );
         let err = csrf_check(&headers, "127.0.0.1").expect("rejection expected");
         assert_eq!(err.status(), StatusCode::FORBIDDEN);
         let body = axum::body::to_bytes(err.into_body(), usize::MAX)

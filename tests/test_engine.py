@@ -242,6 +242,23 @@ class TestHashlistAudit:
         assert statuses[0]["matched_plaintext"] == "hashcat"
         assert statuses[0]["match_at_attempt"] == 1
 
+    def test_hashlist_verifies_phase12_self_contained_targets(self):
+        from hash_cracker.engine import run_hashlist_audit
+
+        joomla_hash = hashlib.md5(b"hashcat" + b"salt").hexdigest() + ":salt"
+        targets = [
+            {"id": 0, "algorithm": "md5", "hash": hashlib.md5(b"hashcat").hexdigest()},
+            {"id": 1, "algorithm": "joomla", "hash": joomla_hash},
+        ]
+
+        result = run_hashlist_audit(targets, iter([["wrong", "hashcat"]]), workers=1)
+
+        assert result.status == STATUS_MATCH
+        assert result.attempts == 2
+        by_id = {target["id"]: target for target in result.targets}
+        assert by_id[0]["matched_plaintext"] == "hashcat"
+        assert by_id[1]["matched_plaintext"] == "hashcat"
+
     def test_16hex_lm_target_matches_first_des_block(self):
         from hash_cracker.engine import run_hashlist_audit
 

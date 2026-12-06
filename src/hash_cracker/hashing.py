@@ -1,13 +1,18 @@
 """Digest adapters for the supported audit algorithms.
 
-MD5, SHA-1, SHA-224/256/384/512, and SHA-512/224 or /256 use Python's
-``hashlib`` (via a prebuilt constructor table for the hot path). NTLM is
-MD4 over UTF-16LE encoded input and MD4 (mode 900) is raw MD4 over the
+MD5, SHA-1, SHA-224/256/384/512, SHA-512/224 or /256, and SHA3-256/512 use
+Python's ``hashlib`` (via a prebuilt constructor table for the hot path).
+NTLM is MD4 over UTF-16LE encoded input and MD4 (mode 900) is raw MD4 over the
 UTF-8 bytes; both use ``hashlib.new("md4")`` when the local OpenSSL
 provides it (validated once against an RFC 1320 vector) and the bundled
 pure-Python MD4 otherwise, which is several times faster than Passlib's
 wrappers. LM hashes come from Passlib's ``lmhash`` (pure-Python DES;
 requires Passlib to be importable).
+
+Verification is dispatched by format kind: fast and salted formats compare
+digests, bcrypt/sha512crypt/phpass and the crypt(3) formats go to their
+Passlib handler, and the self-contained Phase 12 formats are verified by
+:mod:`hash_cracker.structured` against their parsed target.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .algorithms import SALTED_ALGORITHMS
+from .structured import STRUCTURED_FORMATS, verify_structured
 
 _ALGORITHM_MAP = {
     "md5": "md5",
@@ -28,6 +34,8 @@ _ALGORITHM_MAP = {
     "sha512": "sha512",
     "sha512_224": "sha512_224",
     "sha512_256": "sha512_256",
+    "sha3_256": "sha3_256",
+    "sha3_512": "sha3_512",
 }
 
 
@@ -38,8 +46,6 @@ def _hex_digest_func(constructor: Callable[..., Any]) -> Callable[[bytes], str]:
     return _hash
 
 
-# Direct hashlib constructors per algorithm; ``hashlib.new(name)`` resolves a
-# registry lookup on every call, so the hot path uses these instead.
 # Direct hashlib constructors per algorithm; ``hashlib.new(name)`` resolves a
 # registry lookup on every call, so the hot path uses these instead. Names not
 # exposed as module attributes (sha512_224/sha512_256) keep the new() path.
@@ -110,10 +116,15 @@ def hash_candidate(candidate: str, algorithm: str, salt: str | None = None) -> s
 
 # --- NTLM and LM -------------------------------------------------------
 
+_ADAPTIVE_HANDLERS: dict[str, Any]
+_CRYPT_HANDLERS: dict[str, Any]
+
 try:  # pragma: no cover - exercised only on interpreters where Passlib works
     from passlib.hash import bcrypt as _passlib_bcrypt
     from passlib.hash import lmhash as _passlib_lmhash
+    from passlib.hash import md5_crypt as _passlib_md5crypt
     from passlib.hash import phpass as _passlib_phpass
+    from passlib.hash import sha256_crypt as _passlib_sha256crypt
     from passlib.hash import sha512_crypt as _passlib_sha512crypt
 
     def lm_hash(candidate: str) -> str:
@@ -136,13 +147,32 @@ except Exception:  # pragma: no cover - fallback path for Python 3.13+
         )
 
     _ADAPTIVE_HANDLERS = {}
+    _CRYPT_HANDLERS = {}
 
     def verify_candidate(candidate: str, algorithm: str, target: str, salt: str | None = None) -> bool:
-        """Adaptive verification requires Passlib; unavailable without it."""
+        """Verify self-contained formats; the rest needs Passlib.
+
+        The Phase 12 formats that do not depend on Passlib still verify here;
+        everything else is unavailable without it on this interpreter.
+        """
+        structured = _verify_structured_target(candidate, algorithm, target, salt)
+        if structured is not None:
+            return structured
         raise ValueError(
             "Adaptive formats require Passlib, which could not be imported on "
             "this interpreter."
         )
+
+
+def _verify_structured_target(
+    candidate: str, algorithm: str, target: str, salt: str | None
+) -> bool | None:
+    """Verify a self-contained target, or ``None`` for any other format."""
+    if algorithm not in STRUCTURED_FORMATS:
+        return None
+    if salt is not None:
+        raise ValueError(f"Algorithm {algorithm!r} does not take a salt.")
+    return verify_structured(candidate, algorithm, target)
 
 
 def _md4_hex(data: bytes) -> str:  # pragma: no cover - exercised by fallback
@@ -225,14 +255,22 @@ if "_ADAPTIVE_HANDLERS" not in globals():
         "sha512crypt": _passlib_sha512crypt,
         "phpass": _passlib_phpass,
     }
+    _CRYPT_HANDLERS = {
+        "md5crypt": _passlib_md5crypt,
+        "sha256crypt": _passlib_sha256crypt,
+    }
 
     def verify_candidate(candidate: str, algorithm: str, target: str, salt: str | None = None) -> bool:
         """Return True when ``candidate`` verifies against ``target``.
 
         Unsalted and salted fast formats compare digests; adaptive formats
         delegate to the Passlib handler's verify (its embedded salt and cost
-        are taken from the stored hash string).
+        are taken from the stored hash string); the self-contained Phase 12
+        formats go to :func:`hash_cracker.structured.verify_structured`.
         """
+        structured = _verify_structured_target(candidate, algorithm, target, salt)
+        if structured is not None:
+            return structured
         if algorithm in _ADAPTIVE_HANDLERS:
             if salt is not None:
                 raise ValueError(f"Algorithm {algorithm!r} does not take a salt.")
@@ -247,3 +285,21 @@ if "_ADAPTIVE_HANDLERS" not in globals():
             # hashcat mode 3000 semantics (first seven characters).
             return digest[:16] == target
         return digest == target
+
+
+def crypt_verify(algorithm: str, candidate: str, stored: str) -> bool:
+    """Verify a stored crypt(3) md5crypt or sha256crypt string with Passlib.
+
+    Called by :mod:`hash_cracker.structured`, which has already checked the
+    stored string's shape; Passlib reads the salt and the cost from it.
+    """
+    handler = _CRYPT_HANDLERS.get(algorithm)
+    if handler is None:
+        raise ValueError(
+            "md5crypt and sha256crypt verification require Passlib, which "
+            "could not be imported on this interpreter."
+        )
+    try:
+        return bool(handler.verify(candidate, stored))
+    except (ValueError, TypeError):
+        return False

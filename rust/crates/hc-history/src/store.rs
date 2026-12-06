@@ -212,10 +212,7 @@ impl Store {
     /// Insert one run row; returns the new `run_id`.
     pub fn record_run(&self, run: &NewRun) -> Result<i64, HistoryError> {
         let conn = self.conn.lock().expect("history lock");
-        let started = run
-            .started_at
-            .clone()
-            .unwrap_or_else(utc_now);
+        let started = run.started_at.clone().unwrap_or_else(utc_now);
         let completed = run.completed_at.clone().unwrap_or_else(utc_now);
         conn.execute(
             "INSERT INTO audit_runs
@@ -247,10 +244,7 @@ impl Store {
     /// Insert (or replace) one hashlist batch summary row.
     pub fn record_batch(&self, batch: &NewBatch) -> Result<(), HistoryError> {
         let conn = self.conn.lock().expect("history lock");
-        let started = batch
-            .started_at
-            .clone()
-            .unwrap_or_else(utc_now);
+        let started = batch.started_at.clone().unwrap_or_else(utc_now);
         conn.execute(
             "INSERT OR REPLACE INTO audit_batches
              (batch_id, mode, status, attempts, elapsed_ms, worker_count,
@@ -291,7 +285,12 @@ impl Store {
         for record in &mut records {
             // Pre-Phase-11 rows carry NULL backend; both backends display
             // "python".
-            record.backend = Some(record.backend.take().unwrap_or_else(|| "python".to_string()));
+            record.backend = Some(
+                record
+                    .backend
+                    .take()
+                    .unwrap_or_else(|| "python".to_string()),
+            );
         }
         Ok(records)
     }
@@ -385,7 +384,14 @@ impl Store {
                 run.salt.clone(),
                 run.batch_id.clone(),
                 // Python's DictWriter stringifies bools as True/False.
-                Some(if run.plaintext_withheld { "True" } else { "False" }.to_string()),
+                Some(
+                    if run.plaintext_withheld {
+                        "True"
+                    } else {
+                        "False"
+                    }
+                    .to_string(),
+                ),
                 run.backend.clone().or_else(|| Some("python".to_string())),
                 None,
             ];
@@ -498,8 +504,7 @@ fn sqlite_err_owned() -> impl Fn(rusqlite::Error) -> HistoryError {
 
 /// RFC 4180 CSV field quoting (Python csv module's minimal quoting).
 fn csv_field(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')
-    {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()
@@ -612,7 +617,7 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].backend.as_deref(), Some("python")); // pre-Phase-11 row
         assert_eq!(records[0].salt, None);
-        assert_eq!(records[0].plaintext_withheld, false);
+        assert!(!records[0].plaintext_withheld);
     }
 
     #[test]
@@ -628,17 +633,18 @@ mod tests {
     fn clear_returns_combined_rowcount() {
         let (_dir, store) = open_temp();
         store.record_run(&sample_run(Some("x"))).unwrap();
-        store.record_batch(&NewBatch {
-            batch_id: "abcd1234".into(),
-            mode: "dictionary".into(),
-            status: "match".into(),
-            attempts: 5,
-            elapsed_ms: 10,
-            worker_count: 2,
-            started_at: None,
-            target_count: 3,
-        })
-        .unwrap();
+        store
+            .record_batch(&NewBatch {
+                batch_id: "abcd1234".into(),
+                mode: "dictionary".into(),
+                status: "match".into(),
+                attempts: 5,
+                elapsed_ms: 10,
+                worker_count: 2,
+                started_at: None,
+                target_count: 3,
+            })
+            .unwrap();
         assert_eq!(store.clear_runs().unwrap(), 2);
         assert!(store.list_runs(10).unwrap().is_empty());
         assert!(store.list_batches().unwrap().is_empty());
@@ -648,17 +654,18 @@ mod tests {
     fn csv_export_has_pinned_column_order() {
         let (_dir, store) = open_temp();
         store.record_run(&sample_run(Some("secret"))).unwrap();
-        store.record_batch(&NewBatch {
-            batch_id: "abcd1234".into(),
-            mode: "dictionary".into(),
-            status: "match".into(),
-            attempts: 5,
-            elapsed_ms: 10,
-            worker_count: 2,
-            started_at: None,
-            target_count: 3,
-        })
-        .unwrap();
+        store
+            .record_batch(&NewBatch {
+                batch_id: "abcd1234".into(),
+                mode: "dictionary".into(),
+                status: "match".into(),
+                attempts: 5,
+                elapsed_ms: 10,
+                worker_count: 2,
+                started_at: None,
+                target_count: 3,
+            })
+            .unwrap();
         let csv = store.export_csv().unwrap();
         let mut lines = csv.lines();
         assert_eq!(

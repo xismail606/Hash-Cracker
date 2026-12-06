@@ -3,7 +3,9 @@
 //! Parity source: passlib + hashlib in this repository's venv.
 
 use hc_core::candidates::HashlistTarget;
-use hc_core::engine::{run_audit, run_hashlist_audit, AuditOptions, CandidateStream, Control, HashlistOptions};
+use hc_core::engine::{
+    run_audit, run_hashlist_audit, AuditOptions, CandidateStream, Control, HashlistOptions,
+};
 use hc_core::formats::{format_by_name, Kind};
 use hc_core::hashing;
 
@@ -46,7 +48,12 @@ struct WordSource {
 impl WordSource {
     fn new() -> Self {
         Self {
-            words: vec!["alpha".into(), "beta".into(), CANDIDATE.into(), "delta".into()],
+            words: vec![
+                "alpha".into(),
+                "beta".into(),
+                CANDIDATE.into(),
+                "delta".into(),
+            ],
             index: 0,
         }
     }
@@ -91,10 +98,7 @@ fn every_format_matches_python_vector() {
                 let salt = format.is_salted().then_some(SALT);
                 let digest =
                     candidate_digest(algorithm, CANDIDATE, salt).expect("fast/salted digest");
-                assert_eq!(
-                    digest, *expected,
-                    "digest mismatch for {algorithm}"
-                );
+                assert_eq!(digest, *expected, "digest mismatch for {algorithm}");
                 // Digest-level direct comparison of the full target.
                 let target = format_by_name(algorithm).unwrap();
                 let _ = target;

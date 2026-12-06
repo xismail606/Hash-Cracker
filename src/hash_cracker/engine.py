@@ -20,6 +20,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, TimeoutError
 from dataclasses import dataclass
 from typing import Any
 
+from .algorithms import is_adaptive
 from .bruteforce import DEFAULT_BUDGET, HARD_MAX_BUDGET
 from .hashing import digest_bytes, hash_candidate, verify_candidate
 
@@ -40,11 +41,13 @@ STATUS_PAUSED = "paused"
 # How many batches may be outstanding at once; keeps memory bounded while
 # keeping every worker fed.
 _OUTSTANDING_FACTOR = 2
+_SINGLE_CANDIDATE_KDFS = {"argon2id", "yescrypt"}
 
 # Recycle each worker process after this many batches so long audits do not
 # accumulate memory from allocator fragmentation. High enough that process
 # startup stays negligible relative to the work each process performs.
 MAX_TASKS_PER_CHILD = 1_000
+_SLOW_KDF_BATCH_SIZE = 8
 
 
 class EngineInputError(ValueError):
@@ -87,6 +90,15 @@ def skip_source(batch_source: Iterator[list[str]], skip_count: int) -> Iterator[
         yield batch[remaining:]
         yield from batch_source
         return
+
+
+def _bounded_batches(
+    batches: Iterator[list[str]], max_size: int
+) -> Iterator[list[str]]:
+    """Split large source batches to keep slow-KDF progress responsive."""
+    for batch in batches:
+        for start in range(0, len(batch), max_size):
+            yield batch[start : start + max_size]
 
 
 def clamp_workers(workers: int) -> int:
@@ -225,6 +237,10 @@ def run_audit(
     interrupted = False
     try:
         batch_iter = skip_source(iter(batch_source), skip_count)
+        if algorithm in _SINGLE_CANDIDATE_KDFS:
+            batch_iter = _bounded_batches(batch_iter, 1)
+        elif is_adaptive(algorithm):
+            batch_iter = _bounded_batches(batch_iter, _SLOW_KDF_BATCH_SIZE)
         exhausted = False
         while True:
             # Submit new batches while there is capacity and no stop signal.
@@ -320,6 +336,7 @@ class HashlistResult:
 def _hash_batch_multi(
     batch: list[str],
     targets_by_algorithm: dict[str, dict[str, list[int]]],
+    verify_targets: dict[str, list[tuple[int, str]]],
     prefix_targets: dict[str, dict[str, list[int]]] | None = None,
 ) -> tuple[int, dict[int, tuple[int, str]]] | None:
     """Hash each candidate once per target algorithm; report all matches.
@@ -337,7 +354,7 @@ def _hash_batch_multi(
         for digest_map in (targets_by_algorithm, prefix_targets or {})
         for algorithm_map in digest_map.values()
         for target_ids in algorithm_map.values()
-    )
+    ) + sum(len(targets) for targets in verify_targets.values())
     matched: dict[int, tuple[int, str]] = {}
     for index, candidate in enumerate(batch):
         # Encode once per candidate, not once per target algorithm.
@@ -351,6 +368,10 @@ def _hash_batch_multi(
             prefix_map = (prefix_targets or {}).get(algorithm)
             if prefix_map:
                 for target_id in prefix_map.get(digest[:16], ()):
+                    matched.setdefault(target_id, (index, candidate))
+        for algorithm, targets in verify_targets.items():
+            for target_id, stored_hash in targets:
+                if verify_candidate(candidate, algorithm, stored_hash):
                     matched.setdefault(target_id, (index, candidate))
         if len(matched) == target_count:
             return index + 1, matched
@@ -409,9 +430,15 @@ def run_hashlist_audit(
 
     targets_by_algorithm: dict[str, dict[str, list[int]]] = {}
     prefix_targets: dict[str, dict[str, list[int]]] = {}
+    verify_targets: dict[str, list[tuple[int, str]]] = {}
     for target in targets:
         if target["id"] in matched_plaintext:
             continue  # already matched in the paused pass; not re-audited
+        if is_adaptive(target["algorithm"]):
+            verify_targets.setdefault(target["algorithm"], []).append(
+                (target["id"], target["hash"])
+            )
+            continue
         if target["algorithm"] == "lm" and len(target["hash"]) == 16:
             # hashcat-style 16-hex LM target: matches the first DES block of
             # the full 32-hex digest (first seven password characters).
@@ -486,6 +513,10 @@ def run_hashlist_audit(
     interrupted = False
     try:
         batch_iter = skip_source(iter(batch_source), skip_count)
+        if any(name in _SINGLE_CANDIDATE_KDFS for name in verify_targets):
+            batch_iter = _bounded_batches(batch_iter, 1)
+        elif verify_targets:
+            batch_iter = _bounded_batches(batch_iter, _SLOW_KDF_BATCH_SIZE)
         exhausted = False
         while True:
             while not exhausted and len(pending) < max_outstanding:
@@ -512,7 +543,11 @@ def run_hashlist_audit(
                 offset = attempts_base + submitted
                 submitted += len(batch)
                 future = executor.submit(
-                    _hash_batch_multi, batch, targets_by_algorithm, prefix_targets
+                    _hash_batch_multi,
+                    batch,
+                    targets_by_algorithm,
+                    verify_targets,
+                    prefix_targets,
                 )
                 pending[future] = (len(batch), offset)
 

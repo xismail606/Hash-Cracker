@@ -8,6 +8,9 @@
 /// `format_name` must be one of the adaptive registry names; unknown names
 /// simply fail verification.
 pub fn verify_adaptive(format_name: &str, candidate: &str, stored: &str) -> bool {
+    if let Some(verdict) = crate::structured::verify_structured(candidate, format_name, stored) {
+        return verdict;
+    }
     match format_name {
         "bcrypt" => bcrypt::verify(candidate, stored).unwrap_or(false),
         "sha512crypt" => sha_crypt::sha512_check(candidate, stored).is_ok(),

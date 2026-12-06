@@ -1,5 +1,8 @@
-// Target-hash identification card: input, Identify button, compatible
-// algorithm radio chips, and the salted-format override + salt value field.
+// Target-hash identification card: input, Identify button, and a
+// family-grouped format picker rendered from GET /api/formats. Each format
+// chip shows its label and syntax hint; only formats compatible with the
+// identified hash shape are selectable. Salted formats keep their override
+// select + salt field (unchanged behavior).
 
 import { Search, Terminal } from "lucide-react";
 
@@ -18,9 +21,27 @@ export function IdentifyCard({
   salt,
   onSaltChange,
   saltedOptions,
+  formats,
   running,
+  identifying,
 }) {
   const ambiguous = identification?.ambiguous;
+  const compatible = new Set(identification?.compatible_algorithms ?? []);
+
+  const isCompatible = (name) => compatible.has(name);
+  const isSelected = (name) => algorithm === name;
+
+  // Group only the formats compatible with the identified hash by family.
+  const compatibleFormats = (formats?.algorithms ?? []).filter((fmt) =>
+    isCompatible(fmt.name)
+  );
+  const byFamily = compatibleFormats.reduce((acc, fmt) => {
+    (acc[fmt.family] = acc[fmt.family] || []).push(fmt);
+    return acc;
+  }, {});
+  const familyOrder = (formats?.families ?? [])
+    .map((f) => f.name)
+    .filter((family) => byFamily[family] && byFamily[family].length > 0);
 
   return (
     <section className="card" aria-labelledby="step-hash">
@@ -40,8 +61,12 @@ export function IdentifyCard({
               onChange={(e) => onHashInput(e.target.value)}
             />
           </div>
-          <button className="btn-secondary px-5 py-2.5 text-sm" onClick={() => identifyHash()}>
-            Identify format
+          <button
+            className="btn-secondary px-5 py-2.5 text-sm"
+            onClick={() => identifyHash()}
+            disabled={identifying || running}
+          >
+            {identifying ? "Identifying…" : "Identify format"}
           </button>
         </div>
         {identifyError && (
@@ -66,27 +91,54 @@ export function IdentifyCard({
                 <span className="text-warning"> — ambiguous shape; choose one explicitly.</span>
               )}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Algorithm">
-              {identification.compatible_algorithms.map((name) => (
-                <label
-                  key={name}
-                  className={`mono cursor-pointer rounded-xl border px-4 py-2 text-sm transition-all duration-200 ${
-                    algorithm === name
-                      ? "border-accent/50 bg-accent/10 text-accent"
-                      : "border-border bg-surface text-text-muted hover:border-accent/30 hover:text-text"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="algorithm"
-                    className="sr-only"
-                    checked={algorithm === name}
-                    onChange={() => onAlgorithmChange(name)}
-                  />
-                  {label(name)}
-                </label>
-              ))}
+
+            {/* Family-grouped format picker with syntax hints. */}
+            <div className="mt-4">
+              <p className={labelClass}>Choose a format</p>
+              <div className="mt-2 space-y-3">
+                {familyOrder.map((family) => {
+                  const fmts = byFamily[family];
+                  if (!fmts || fmts.length === 0) return null;
+                  const familyLabel =
+                    formats?.families?.find((f) => f.name === family)?.label || family;
+                  return (
+                    <div key={family} className="space-y-2">
+                      <p className="mb-1 text-[10px] font-bold section-label text-text-muted uppercase tracking-wider">
+                        {familyLabel}
+                      </p>
+                      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={family}>
+                        {fmts.map((fmt) => {
+                          return (
+                            <label
+                              key={fmt.name}
+                              className={`mono cursor-pointer rounded-xl border px-4 py-2 text-sm transition-all duration-200 ${
+                                isSelected(fmt.name)
+                                  ? "border-accent/50 bg-accent/10 text-accent"
+                                  : "border-border bg-surface text-text-muted hover:border-accent/30 hover:text-text"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="algorithm"
+                                className="sr-only"
+                                aria-label={label(fmt.name)}
+                                checked={isSelected(fmt.name)}
+                                onChange={() => onAlgorithmChange(fmt.name)}
+                              />
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-semibold">{label(fmt.name)}</span>
+                                <span className="text-[10px] text-text-muted">{fmt.syntax}</span>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
+
             {saltedOptions.length > 0 && (
               <div className="mt-4">
                 <label className={labelClass} htmlFor="salted-format">

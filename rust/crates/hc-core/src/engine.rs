@@ -11,10 +11,10 @@
 //! - `budget_exhausted` only when the run stopped at the budget with space
 //!   remaining (`budget_is_limit`).
 
+use crossbeam_channel::RecvTimeoutError;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use crossbeam_channel::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use crate::candidates::DEFAULT_BATCH_SIZE;
@@ -41,6 +41,9 @@ pub const MIN_WORKERS: usize = 1;
 pub const MAX_WORKERS: usize = 8;
 pub const DEFAULT_WORKERS: usize = 4;
 const OUTSTANDING_FACTOR: usize = 2;
+// Slow password KDFs can take a noticeable time per candidate. Keep their
+// batches small so progress and pause/cancel requests are observed promptly.
+const SLOW_KDF_BATCH_SIZE: usize = 8;
 
 /// Cooperative stop flags shared with the caller (pause/cancel/interrupt).
 #[derive(Default)]
@@ -270,7 +273,9 @@ pub fn run_audit(
         .is_some_and(|b| options.total_space.is_none_or(|space| space > b as u128));
     // Python computes the remaining budget once (budget - attempts_base) and
     // truncates submissions against `submitted`, not re-computed attempts.
-    let budget_remaining = options.budget.map(|b| b.saturating_sub(resume.attempts_base));
+    let budget_remaining = options
+        .budget
+        .map(|b| b.saturating_sub(resume.attempts_base));
 
     let ctx = match TargetCtx::build(options.format, options.target, options.salt) {
         Some(ctx) => Arc::new(ctx),
@@ -283,6 +288,11 @@ pub fn run_audit(
                 resume: None,
             };
         }
+    };
+    let batch_size = if options.format.is_adaptive() {
+        SLOW_KDF_BATCH_SIZE
+    } else {
+        DEFAULT_BATCH_SIZE
     };
 
     skip_candidates(stream, resume.skip_source);
@@ -328,10 +338,7 @@ pub fn run_audit(
             stopped = true;
         }
         // Budget check precedes pulling the next batch (Python parity).
-        if !stopped
-            && !budget_hit
-            && budget_remaining.is_some_and(|cap| submitted >= cap)
-        {
+        if !stopped && !budget_hit && budget_remaining.is_some_and(|cap| submitted >= cap) {
             budget_hit = true;
         }
 
@@ -341,7 +348,7 @@ pub fn run_audit(
             && in_flight.len() < max_outstanding(workers)
             && budget_remaining.is_none_or(|cap| submitted < cap)
         {
-            match stream.next_batch(DEFAULT_BATCH_SIZE) {
+            match stream.next_batch(batch_size) {
                 None => {
                     source_done = true;
                 }
@@ -417,11 +424,7 @@ pub fn run_audit(
     {
         // A match freezes accounting at the matched candidate's position.
         attempts = offset + idx as u64 + 1;
-        (
-            STATUS_MATCH,
-            Some(candidate),
-            None,
-        )
+        (STATUS_MATCH, Some(candidate), None)
     } else if stopped {
         (
             control.stop_status(),
@@ -480,14 +483,25 @@ pub fn run_hashlist_audit(
         .is_some_and(|b| options.total_space.is_none_or(|space| space > b as u128));
     // Python computes the remaining budget once (budget - attempts_base) and
     // truncates submissions against `submitted`, not re-computed attempts.
-    let budget_remaining = options.budget.map(|b| b.saturating_sub(resume.attempts_base));
+    let budget_remaining = options
+        .budget
+        .map(|b| b.saturating_sub(resume.attempts_base));
 
     // Per-algorithm digest maps; 16-hex LM targets compare the first DES half.
     let mut digest_maps: HashMap<&'static str, HashMap<String, Vec<usize>>> = HashMap::new();
     let mut lm_16_targets: Vec<(usize, [u8; 8])> = Vec::new();
+    let mut verify_targets: Vec<(usize, &'static str, String)> = Vec::new();
     for target in targets {
-        if resume.matched_attempt.iter().any(|(id, _)| id == &target.id) {
+        if resume
+            .matched_attempt
+            .iter()
+            .any(|(id, _)| id == &target.id)
+        {
             continue; // matched in a prior segment
+        }
+        if crate::formats::format_by_name(target.algorithm).is_some_and(Format::is_adaptive) {
+            verify_targets.push((target.id, target.algorithm, target.hash.clone()));
+            continue;
         }
         if target.algorithm == "lm" && target.hash.len() == 16 {
             if let Ok(first_half) = decode_8_bytes(&target.hash) {
@@ -505,7 +519,19 @@ pub fn run_hashlist_audit(
     let ctx = Arc::new(HashlistCtx {
         digest_maps,
         lm_16_targets,
+        verify_targets,
     });
+    let hashlist_batch_size = if ctx
+        .verify_targets
+        .iter()
+        .any(|(_, name, _)| matches!(*name, "argon2id" | "yescrypt"))
+    {
+        1
+    } else if !ctx.verify_targets.is_empty() {
+        SLOW_KDF_BATCH_SIZE
+    } else {
+        DEFAULT_BATCH_SIZE
+    };
 
     skip_candidates(stream, resume.skip_source);
 
@@ -559,10 +585,7 @@ pub fn run_hashlist_audit(
             break; // every target matched
         }
         // Budget check precedes pulling the next batch (Python parity).
-        if !stopped
-            && !budget_hit
-            && budget_remaining.is_some_and(|cap| submitted >= cap)
-        {
+        if !stopped && !budget_hit && budget_remaining.is_some_and(|cap| submitted >= cap) {
             budget_hit = true;
         }
 
@@ -571,7 +594,7 @@ pub fn run_hashlist_audit(
             && in_flight.len() < max_outstanding(workers)
             && budget_remaining.is_none_or(|cap| submitted < cap)
         {
-            match stream.next_batch(DEFAULT_BATCH_SIZE) {
+            match stream.next_batch(hashlist_batch_size) {
                 None => {
                     source_done = true;
                 }
@@ -682,10 +705,7 @@ pub fn run_hashlist_audit(
         Some(ResumeState {
             attempts_base: attempts,
             skip_source: consumed,
-            matched_plaintext: ids
-                .iter()
-                .map(|id| (*id, matched[id].0.clone()))
-                .collect(),
+            matched_plaintext: ids.iter().map(|id| (*id, matched[id].0.clone())).collect(),
             matched_attempt: ids.iter().map(|id| (*id, matched[id].1)).collect(),
         })
     } else {
@@ -704,6 +724,7 @@ pub fn run_hashlist_audit(
 struct HashlistCtx {
     digest_maps: HashMap<&'static str, HashMap<String, Vec<usize>>>,
     lm_16_targets: Vec<(usize, [u8; 8])>,
+    verify_targets: Vec<(usize, &'static str, String)>,
 }
 
 impl HashlistCtx {
@@ -724,6 +745,11 @@ impl HashlistCtx {
             };
             if let Some(ids) = map.get(&digest_hex) {
                 hits.extend_from_slice(ids);
+            }
+        }
+        for (target_id, algorithm, stored) in &self.verify_targets {
+            if crate::adaptive::verify_adaptive(algorithm, candidate, stored) {
+                hits.push(*target_id);
             }
         }
         // 16-hex LM targets compare the first DES half of the full digest.
@@ -838,7 +864,13 @@ mod tests {
     fn match_across_batches_stops_accounting() {
         // Match in batch 1; later batches must not inflate attempts.
         let words: Vec<String> = (0..30)
-            .map(|i| if i == 12 { "hashcat".to_string() } else { format!("w{i:02}") })
+            .map(|i| {
+                if i == 12 {
+                    "hashcat".to_string()
+                } else {
+                    format!("w{i:02}")
+                }
+            })
             .collect();
         let mut stream = ChunkSource {
             words,
@@ -1107,6 +1139,52 @@ mod tests {
     }
 
     #[test]
+    fn hashlist_verifies_phase12_self_contained_targets() {
+        let targets = vec![
+            HashlistTarget {
+                id: 0,
+                algorithm: "md5",
+                hash: md5("hashcat"),
+                line: 1,
+            },
+            HashlistTarget {
+                id: 1,
+                algorithm: "joomla",
+                hash: format!(
+                    "{}:salt",
+                    hashing::hex_digest("md5", b"hashcatsalt").unwrap()
+                ),
+                line: 2,
+            },
+        ];
+        let words = ["wrong", "hashcat"];
+        let mut stream = ChunkSource {
+            words: words.iter().map(|word| word.to_string()).collect(),
+            chunk: 2,
+            index: 0,
+        };
+        let control = Control::new();
+        let result = run_hashlist_audit(
+            HashlistOptions {
+                workers: 1,
+                budget: None,
+                total_space: None,
+                resume: None,
+            },
+            &targets,
+            &mut stream,
+            &control,
+            None,
+        );
+
+        assert_eq!(result.status, STATUS_MATCH);
+        assert_eq!(result.attempts, 2);
+        assert!(result.targets.iter().all(|target| {
+            target.status == STATUS_MATCH && target.matched_plaintext.as_deref() == Some("hashcat")
+        }));
+    }
+
+    #[test]
     fn hashlist_lm_16_hex_prefix_match() {
         let targets = vec![HashlistTarget {
             id: 0,
@@ -1134,7 +1212,10 @@ mod tests {
             None,
         );
         assert_eq!(result.status, STATUS_MATCH);
-        assert_eq!(result.targets[0].matched_plaintext.as_deref(), Some("hashcat"));
+        assert_eq!(
+            result.targets[0].matched_plaintext.as_deref(),
+            Some("hashcat")
+        );
     }
 
     #[test]
@@ -1154,7 +1235,13 @@ mod tests {
             },
         ];
         let words: Vec<String> = (0..40)
-            .map(|i| if i == 2 { "hashcat".to_string() } else { format!("w{i:02}") })
+            .map(|i| {
+                if i == 2 {
+                    "hashcat".to_string()
+                } else {
+                    format!("w{i:02}")
+                }
+            })
             .collect();
         let mut stream = ChunkSource {
             words,
@@ -1246,7 +1333,10 @@ mod tests {
         );
         assert_eq!(result.status, STATUS_MATCH);
         assert_eq!(result.attempts, 11); // max(matched_attempt) = w10 at idx 10
-        assert_eq!(result.targets[0].matched_plaintext.as_deref(), Some("hashcat"));
+        assert_eq!(
+            result.targets[0].matched_plaintext.as_deref(),
+            Some("hashcat")
+        );
         assert_eq!(result.targets[0].match_at_attempt, Some(3));
     }
 

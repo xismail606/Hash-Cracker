@@ -25,6 +25,7 @@ export default function AuditDashboard() {
   const [hashInput, setHashInput] = useState("");
   const [identification, setIdentification] = useState(null);
   const [identifyError, setIdentifyError] = useState(null);
+  const [identifying, setIdentifying] = useState(false);
   const [algorithm, setAlgorithm] = useState("");
 
   // Audit settings
@@ -152,6 +153,7 @@ export default function AuditDashboard() {
     setIdentifyError(null);
     if (!value.trim()) return;
     try {
+      setIdentifying(true);
       const payload = await apiFetch("/api/identify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -165,6 +167,8 @@ export default function AuditDashboard() {
     } catch (err) {
       setIdentification(null);
       setIdentifyError(err.message);
+    } finally {
+      setIdentifying(false);
     }
   }
 
@@ -341,12 +345,19 @@ export default function AuditDashboard() {
     }
     setSuggesting(true);
     try {
-      const payload = await apiFetch("/api/identify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hash: hashInput }),
-      });
-      setIdentification(payload);
+      const trimmed = hashInput.trim();
+      let payload = identification;
+      // Reuse an existing identification for the same hash instead of a
+      // redundant round-trip to the /api/identify endpoint.
+      if (!payload || payload.normalized !== trimmed.toLowerCase()) {
+        payload = await apiFetch("/api/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hash: trimmed }),
+        });
+        setIdentification(payload);
+      }
+      setSalt("");
       if (payload.compatible_algorithms.length === 1) {
         setAlgorithm(payload.compatible_algorithms[0]);
       }
@@ -450,7 +461,9 @@ export default function AuditDashboard() {
         salt={salt}
         onSaltChange={setSalt}
         saltedOptions={saltedOptions}
+        formats={formats}
         running={running}
+        identifying={identifying}
       />
 
       <AuditModeCard

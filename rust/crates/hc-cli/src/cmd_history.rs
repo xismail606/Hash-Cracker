@@ -224,7 +224,10 @@ mod tests {
             backend: Some("rust".to_string()),
         };
         let line = format_record(&record, None);
-        assert!(line.starts_with("#7  2026-11-18T12:34:56.789Z  match"), "{line}");
+        assert!(
+            line.starts_with("#7  2026-11-18T12:34:56.789Z  match"),
+            "{line}"
+        );
         assert!(line.contains("md5     dictionary"));
         assert!(line.contains("8743b52063cd8409..."));
         assert!(line.ends_with("plaintext=hashcat"));
