@@ -21,8 +21,9 @@ byte-pinned identification, per-format rules, and hashlist contracts.
   hashing), NetNTLMv1 / NetNTLMv2, Kerberos 5 TGS-REP / AS-REP (etype 23),
   WPA/WPA2 PMKID/EAPOL (wireless).
 - **Format registry metadata**: every format carries `family`, `hashcat_mode`
-  (hashcat 8.x numbering, or `None`), `syntax`, and a pinned catalog order;
-  `/api/formats` exposes a top-level `families` array.
+  (original hashcat numbering, or `None` when there is no equivalent mode),
+  `syntax`, and a pinned catalog order; `/api/formats` exposes a top-level
+  `families` array.
 - **Strict structured parsing** (`hash_cracker.structured`, Rust `kdf` /
   `crypt` / `windows` / `wpa` modules): each self-contained format is parsed
   once and verified per candidate, with contract-pinned rejection messages.
@@ -50,6 +51,16 @@ byte-pinned identification, per-format rules, and hashlist contracts.
   workspace all advertise `3.2.0`.
 - The README's format table lists all 43 formats with family and hashcat
   mode, plus a Phase 12 usage guide and hashlist rules.
+- ASP.NET Identity V3 now reports hashcat mode 12100 (the generic
+  PBKDF2-HMAC-SHA512 mode; hashcat 8.x: 40034) for its default HMAC-SHA512
+  PRF, after converting the `AQ` blob to
+  `sha512:<iterations>:<base64 salt>:<base64 subkey>`. Blobs with PRF 1
+  (HMAC-SHA256) or PRF 0 (HMAC-SHA1) convert to `sha256:` / `sha1:` and use
+  modes 10900 / 12000. There is still no native AQ mode; SHA-512/224 and
+  SHA-512/256 remain `None`.
+- Formats with no hashcat mode (`sha512_224`, `sha512_256`) now read `none`
+  in the README table and carry a **Py/Rust only** badge in the dashboard's
+  format picker, instead of a silent dash.
 
 ### Fixed
 
@@ -57,6 +68,10 @@ byte-pinned identification, per-format rules, and hashlist contracts.
   `Hash signature: <LABEL> (full stored hash string)` on both CLIs.
 - `candidates.rs` line resolution no longer treats every `split_once(':')` as
   an explicit algorithm prefix; contract §6 ordering is applied instead.
+- The dashboard ETA no longer blinks or jumps between values: it measures the
+  progress rate across a short window of server samples instead of a single
+  500 ms poll delta, holds the estimate between coarse progress flushes, and
+  hides while the job is paused.
 
 ### Tests
 
@@ -65,8 +80,8 @@ byte-pinned identification, per-format rules, and hashlist contracts.
   invalid reasons/messages, identification for 281 vectors, auto_select,
   explicit, hashlist resolution, legacy adaptive round-trips).
 - **Python**: `tests/test_structured.py` vector conformance suite, CLI
-  signature/malformed-lookalike tests, and updated `test_web.py`; 1280 passed
-  and 4 skipped normally, or 1282 passed and 1 skipped with the slow vectors
+  signature/malformed-lookalike tests, and updated `test_web.py`; 1325 passed
+  and 6 skipped normally, or 1328 passed and 3 skipped with the slow vectors
   enabled (see the Phase 12 quickstart).
 
 ## v3.1.0 — 2026-11-18 (Rust Backend — Phase 11)

@@ -263,7 +263,7 @@ def _verify_joomla(candidate: str, params: tuple[bytes, str]) -> bool:
     return hmac.compare_digest(computed, digest)
 
 
-# --- ASP.NET Identity V3 (no hashcat mode) --------------------------------
+# --- ASP.NET Identity V3 (PBKDF2-HMAC-SHA1/256/512; no native mode) --------------------------------
 
 _ASPNET_PRF = {0: "sha1", 1: "sha256", 2: "sha512"}
 

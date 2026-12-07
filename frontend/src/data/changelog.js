@@ -9,6 +9,8 @@ export const CHANGELOG = [
     items: [
       "20 new formats (43 total): SHA3-256/512, md5crypt/sha256crypt/yescrypt, PBKDF2 ×3, Django ×2, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2id, NetNTLMv1/v2, Kerberos TGS/AS-REP etype 23, WPA/WPA2 PMKID/EAPOL",
       "Every format carries family, hashcat_mode, and syntax; /api/formats exposes a top-level families array",
+      "ASP.NET Identity V3 reports hashcat mode 12100 (PBKDF2-HMAC-SHA512, its default PRF; 8.x: 40034) after conversion; PRF 0/1 blobs use modes 12000/10900",
+      "SHA-512/224 and SHA-512/256 have no hashcat mode: the picker marks them Py/Rust only and the README table reads none",
       "Strict structured parsing per format with contract-pinned rejection messages (Python structured + Rust kdf/crypt/windows/wpa)",
       "Identification: neighbour errors, ordered prefix signatures, structure detectors, signature flag on stored hashes",
       "Hashlist rule §6: neighbour → prefix signature → detector → explicit prefix → bare hex; self-contained formats verified per candidate",

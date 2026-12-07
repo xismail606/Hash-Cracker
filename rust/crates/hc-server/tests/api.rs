@@ -159,8 +159,8 @@ async fn formats_payload_matches_contract() {
     assert_eq!(algorithms[41]["family"], "windows");
     assert_eq!(algorithms[42]["family"], "wireless");
     assert_eq!(algorithms[42]["hashcat_mode"], 22000);
-    // hashcat has no mode for these.
-    assert_eq!(algorithms[35]["hashcat_mode"], serde_json::Value::Null); // aspnet_identity_v3
+    // aspnet_identity_v3 maps to PBKDF2-HMAC-SHA512 (no native AQ mode).
+    assert_eq!(algorithms[35]["hashcat_mode"], 12100);
     assert_eq!(value["labels"]["md5"], "MD5");
     assert_eq!(value["labels"]["md5_pass_salt"], "md5($pass.$salt)");
     // Top-level families, in display order.

@@ -86,7 +86,7 @@
 
 **Independent Test**: `tests/test_rust_parity.py` passes: identical verdicts for every vector, identical messages for every invalid string, identical catalog (names, labels, kinds, families, modes, syntax) and identical identification results.
 
-- [ ] T134 [US3] Extend `tests/test_rust_parity.py` with the shared vectors: a verdict test (verify + reject per format), a message test (invalid strings), a catalog-parity test (`hashcrack-rs` format registry vs. the Python registry), and an identification test
+- [X] T134 [US3] Extend `tests/test_rust_parity.py` with the shared vectors: a verdict test (verify + reject per format), a message test (invalid strings), a catalog-parity test (`hashcrack-rs` format registry vs. the Python registry), and an identification test
 
 ---
 
@@ -128,8 +128,11 @@
 
 **Purpose**: Guards, full verification, and the recorded measurements
 
-- [ ] T142 Run the guard skills on the produced code, tests, and docs (clean-code-guard, test-guard, docs-guard) and fix every finding
+- [X] T142 Run the guard skills on the produced code, tests, and docs (clean-code-guard, test-guard, docs-guard) and fix every finding
 - [X] T143 Full verification sweep: `pytest` (plus `HASHCRACK_SLOW_VECTORS=1`), `cargo test`, `cargo clippy`, `cargo fmt --check`, frontend `lint` and `test`, the `quickstart.md` scenarios on both backends; record the measured Argon2id/yescrypt speeds in `quickstart.md` §8
+- [X] T144 Post-release correction (2026-12-07): report ASP.NET Identity V3 as hashcat mode 12100 (PBKDF2-HMAC-SHA512 equivalent; hashcat 8.x: 40034) in both registries, the shared fixture, the README/CHANGELOG/release notes, and the Phase 12 contracts; record the conversion rationale in `research.md` and `spec.md`
+- [X] T145 Post-release polish (2026-12-07): surface "no hashcat mode" instead of a silent dash — README table cells read `none` for `sha512_224`/`sha512_256` with the Python/Rust-only note, and the dashboard format picker renders a **Py/Rust only** badge when `hashcat_mode` is `null` (test added)
+- [X] T146 Guard-fix pass (2026-12-07): correct the two stale "no hashcat mode" comments, document the ASP.NET PRF caveat (PRF 2 → 12100, PRF 1/0 → 10900/12000) across README/CHANGELOG/contracts/research/spec, parametrize the parity reject/message tests per format, cover the ETA guard branches, and fix the review nits (test name, README wording, quickstart slow-gate count, `updateEta` length, JSX consistency, readiness diagnostics)
 
 ---
 

@@ -49,8 +49,8 @@ Each backend provides the same audit features through its own engine and exposes
 | sha256_salt_pass  | sha256($salt.$pass)                             | salted          | 1420    | 64 hexadecimal characters + salt         |
 | sha512_pass_salt  | sha512($pass.$salt)                             | salted          | 1710    | 128 hexadecimal characters + salt        |
 | sha512_salt_pass  | sha512($salt.$pass)                             | salted          | 1720    | 128 hexadecimal characters + salt        |
-| sha512_224        | SHA-512/224                                     | common          | —       | 56 hexadecimal characters                |
-| sha512_256        | SHA-512/256                                     | common          | —       | 64 hexadecimal characters                |
+| sha512_224        | SHA-512/224                                     | common          | none    | 56 hexadecimal characters                |
+| sha512_256        | SHA-512/256                                     | common          | none    | 64 hexadecimal characters                |
 | ripemd160         | RIPEMD-160                                      | common          | 600     | 40 hexadecimal characters                |
 | bcrypt            | bcrypt                                          | password_hashing| 3200    | $2… full stored hash string              |
 | sha512crypt       | sha512crypt                                     | linux           | 1800    | $6$… full stored hash string             |
@@ -67,7 +67,7 @@ Each backend provides the same audit features through its own engine and exposes
 | django_sha1       | Django (SHA-1)                                  | web             | 124     | sha1$<salt>$<hex digest>                 |
 | drupal7           | Drupal 7                                        | web             | 7900    | $S$<rounds><salt><hash>                  |
 | joomla            | Joomla                                          | web             | 11      | <md5 hex>:<salt>                         |
-| aspnet_identity_v3| ASP.NET Identity V3                             | web             | —       | base64 string starting with AQ           |
+| aspnet_identity_v3| ASP.NET Identity V3                             | web             | 12100   | base64 string starting with AQ           |
 | scrypt            | scrypt                                          | password_hashing| 8900    | SCRYPT:<N>:<r>:<p>:<base64 salt>:<digest> |
 | argon2id          | Argon2id                                        | password_hashing| 34000   | $argon2id$v=19$m=…,t=…,p=…$<salt>$<tag>   |
 | netntlmv1         | NetNTLMv1                                       | windows         | 5500    | user::domain:<client challenge>:<response>:<challenge> |
@@ -75,6 +75,8 @@ Each backend provides the same audit features through its own engine and exposes
 | krb5tgs           | Kerberos 5 TGS-REP (etype 23)                   | windows         | 13100   | $krb5tgs$23$*user$realm$spn*$checksum$edata2 |
 | krb5asrep         | Kerberos 5 AS-REP (etype 23)                    | windows         | 18200   | $krb5asrep$23$user@realm:checksum$edata2 |
 | wpa               | WPA/WPA2 (PMKID/EAPOL)                          | wireless        | 22000   | WPA*<type>*<mic>*<ap mac>*<station mac>*<essid>[*…] |
+
+ASP.NET Identity V3 has no native hashcat mode. The catalog reports the PBKDF2 mode for its default PRF, HMAC-SHA512: 12100 (hashcat 8.x: 40034). The `AQ` blob stores its own PRF, and the conversion follows it - `sha512:<iterations>:<base64 salt>:<base64 subkey>` for PRF 2 (HMAC-SHA512), `sha256:...` for PRF 1 (mode 10900), and `sha1:...` for PRF 0 (mode 12000). SHA-512/224 and SHA-512/256 are different algorithms from SHA2-224/256 and have no hashcat mode at all: their table cell reads `none` and the dashboard labels them **Py/Rust only**, because hashcat cannot verify them and this tool's Python and Rust engines can.
 
 Hash length and character structure help identify a format, but do not always prove the algorithm. MD5, NTLM, MD4, and the full 32-hex LM digest share the same 32-character hexadecimal shape. The tool reports all four and requires an explicit selection. NTLM uses Passlib's `nthash`; LM uses Passlib's `lmhash` — a 16-hex LM target compares only the first 8-byte DES block (matching hashcat mode 3000, identifying passwords by their first seven characters) while a 32-hex LM target compares both blocks (first fourteen characters). MD5, SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512 use Python's `hashlib`; MD4 reuses the pure-Python MD4 implementation from the NTLM fallback (validated against RFC 1320 test vectors). SHA3-256 and SHA3-512 use Python's `hashlib` `sha3_256`/`sha3_512` constructors. RIPEMD-160 is a dependency-free pure-Python implementation validated against the official test vectors.
 
@@ -93,7 +95,7 @@ The 20 Phase 12 formats carry their salt, cost, and parameters inside the target
 - **Django PBKDF2-SHA256 / SHA-1** — `pbkdf2_sha256$<iterations>$<salt>$<base64 digest>` (mode 10000) and `sha1$<salt>$<hex digest>` (mode 124).
 - **Drupal 7** — `$S$<rounds><salt><hash>` (55 chars, mode 7900).
 - **Joomla** — `<md5 hex>:<salt>` (mode 11).
-- **ASP.NET Identity V3** — base64 blob starting with `AQ` (no hashcat mode).
+- **ASP.NET Identity V3** — base64 blob starting with `AQ`; no native hashcat mode. The blob is PBKDF2 and stores its own PRF: PRF 2 (HMAC-SHA512) converts to `sha512:<iterations>:<base64 salt>:<base64 subkey>` for mode 12100 (8.x: 40034), PRF 1 (HMAC-SHA256) to `sha256:...` for mode 10900, and PRF 0 (HMAC-SHA1) to `sha1:...` for mode 12000.
 - **scrypt** — `SCRYPT:<N>:<r>:<p>:<base64 salt>:<base64 digest>` (mode 8900).
 - **Argon2id** — `$argon2id$v=19$m=…,t=…,p=…$<salt>$<tag>` (mode 34000).
 - **NetNTLMv1 / NetNTLMv2** — `user::domain:…` challenge/response strings (modes 5500 / 5600).

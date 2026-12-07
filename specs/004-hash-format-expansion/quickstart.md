@@ -11,10 +11,11 @@ cd rust && cargo test                             # Rust backend
 ```
 
 Expected: all pass. In the Windows validation environment for this round, the
-normal run reported `1280 passed, 4 skipped`; with slow vectors enabled it
-reported `1282 passed, 1 skipped`. The two slow vectors cover the official
-Argon2id and yescrypt examples; remaining skips depend on platform and optional
-environment support.
+normal run reported `1325 passed, 6 skipped`; with slow vectors enabled it
+reported `1328 passed, 3 skipped`. The three slow-vector gates re-check the
+official Argon2id and yescrypt examples - once in the shared fixture and once in
+each package's own test; the remaining skip is the POSIX-only web test on
+Windows.
 
 ## 2. Shared vectors
 

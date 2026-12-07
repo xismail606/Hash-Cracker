@@ -9,7 +9,7 @@ This file records only what Phase 12 changes. Everything not named here is exact
   "algorithms": [
     {"name": "md5", "label": "MD5", "kind": "fast", "family": "common", "hashcat_mode": 0, "syntax": "32 hexadecimal characters"},
     "... 43 entries in the registry order of contracts/formats.md §1 ...",
-    {"name": "aspnet_identity_v3", "label": "ASP.NET Identity V3", "kind": "adaptive", "family": "web", "hashcat_mode": null, "syntax": "base64 string starting with AQ"}
+    {"name": "aspnet_identity_v3", "label": "ASP.NET Identity V3", "kind": "adaptive", "family": "web", "hashcat_mode": 12100, "syntax": "base64 string starting with AQ"}
   ],
   "labels": {"md5": "MD5", "...": "43 entries ..."},
   "families": [
@@ -29,7 +29,7 @@ This file records only what Phase 12 changes. Everything not named here is exact
 }
 ```
 
-- `algorithms` grows from 23 to 43 entries; the first 23 keep their `name`, `label`, and `kind` and gain the three new keys. `hashcat_mode` is an integer or `null`.
+- `algorithms` grows from 23 to 43 entries; the first 23 keep their `name`, `label`, and `kind` and gain the three new keys. `hashcat_mode` is an integer or `null`. `aspnet_identity_v3` reports `12100`, the generic PBKDF2 mode for its default HMAC-SHA512 PRF: its AQ blob has no native hashcat mode and must first be converted to `sha512:<iterations>:<base64 salt>:<base64 subkey>` (PRF 1 and 0 convert to `sha256:` / `sha1:` and use modes 10900 / 12000). `sha512_224` and `sha512_256` remain `null`.
 - `families` is new and lists the seven families in display order. Every format's `family` is one of them.
 - Key order inside each algorithm object: `name`, `label`, `kind`, `family`, `hashcat_mode`, `syntax` (Python builds dicts in this order; the Rust serializer must emit the same order).
 

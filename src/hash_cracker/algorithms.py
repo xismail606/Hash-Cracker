@@ -238,9 +238,13 @@ ALGORITHM_FAMILIES: dict[str, str] = {
     name: family for family, names in _FAMILY_GROUPS for name in names.split()
 }
 
-# Verified hashcat mode numbers (the 8.x numbering; hashcat still accepts
-# the older numbers 7900, 10000, 10900, 12000, 12100 for the renumbered
-# formats). ``None`` where hashcat has no mode.
+# Verified hashcat mode numbers, quoted in the original numbering. Hashcat 8.x
+# renumbered the KDF modes (Drupal 7 = 40020, Django PBKDF2 = 40022,
+# PBKDF2-HMAC-SHA256 = 40024, PBKDF2-HMAC-SHA1 = 40032, PBKDF2-HMAC-SHA512 =
+# 40034) but still accepts the original numbers below. ``None`` where hashcat
+# has no equivalent mode. ASP.NET Identity V3 is PBKDF2-HMAC-SHA512, so it is
+# cracked with mode 12100 after converting the AQ blob to
+# ``sha512:<iterations>:<base64 salt>:<base64 subkey>``.
 HASHCAT_MODES: dict[str, int | None] = {
     "md5": 0,
     "sha256": 1400,
@@ -277,7 +281,7 @@ HASHCAT_MODES: dict[str, int | None] = {
     "django_sha1": 124,
     "drupal7": 7900,
     "joomla": 11,
-    "aspnet_identity_v3": None,
+    "aspnet_identity_v3": 12100,
     "scrypt": 8900,
     "argon2id": 34000,
     "netntlmv1": 5500,

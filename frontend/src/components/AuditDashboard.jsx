@@ -6,6 +6,7 @@ import HistoryCard from "./dashboard/HistoryCard.jsx";
 import IdentifyCard from "./dashboard/IdentifyCard.jsx";
 import JobProgressCard from "./dashboard/JobProgressCard.jsx";
 import RunCard from "./dashboard/RunCard.jsx";
+import { updateEta } from "./dashboard/eta.js";
 import { apiFetch, isSalted } from "./dashboard/shared.js";
 
 // Local dashboard for the offline hash-audit engine. Talks only to the
@@ -174,20 +175,22 @@ export default function AuditDashboard() {
 
   function startPolling(id) {
     clearInterval(pollRef.current);
-    let prev = null; // { attempts, ts }
+    // The backend flushes counters in batches, so the ETA is measured across a
+    // short window of server samples rather than a single 500 ms poll delta.
+    let samples = [];
+    let lastEta = null;
     pollRef.current = setInterval(async () => {
       try {
         const payload = await apiFetch(`/api/audits/${id}`);
         setJob(payload);
-        if (payload.budget && !payload.result && !payload.error) {
-          const now = performance.now();
-          if (prev && payload.attempts >= prev.attempts) {
-            const rate = (payload.attempts - prev.attempts) / ((now - prev.ts) / 1000);
-            const remaining = payload.budget - payload.attempts;
-            setEtaSeconds(rate > 0 ? Math.round(remaining / rate) : null);
-          }
-          prev = { attempts: payload.attempts, ts: now };
+        if (payload.budget && payload.state === "running" && !payload.result && !payload.error) {
+          const next = updateEta(samples, payload, lastEta);
+          samples = next.samples;
+          lastEta = next.etaSeconds;
+          setEtaSeconds(lastEta);
         } else {
+          samples = [];
+          lastEta = null;
           setEtaSeconds(null);
         }
         if (payload.result || payload.error) {

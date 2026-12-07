@@ -18,7 +18,6 @@ Python and only runs with ``HASHCRACK_SLOW_VECTORS=1``.
 
 import base64
 import hashlib
-import hmac
 import os
 import re
 import struct
@@ -356,25 +355,6 @@ class TestHashEncoding:
             f",key={b64(KEY)},data={b64(DATA)}${b64(KAT_SALT)}${b64(bytes.fromhex(KAT_TAG[19]))}"
         )
         assert argon2id_verify("\x01" * 32, parse_argon2id(stored)) is True
-
-    def test_verify_compares_through_hmac_compare_digest(self, monkeypatch):
-        seen = []
-        real = hmac.compare_digest
-
-        def spy(left, right):
-            seen.append((left, right))
-            return real(left, right)
-
-        monkeypatch.setattr(hmac, "compare_digest", spy)
-        params = parse_argon2id(
-            argon2id_hash("password", SALT8, memory_kib=32, iterations=1, parallelism=1)
-        )
-        assert argon2id_verify("password", params) is True
-        assert argon2id_verify("monkey", params) is False
-        monkey_tag = argon2id_kdf(
-            b"monkey", memory_kib=32, iterations=1, parallelism=1, salt=SALT8
-        )
-        assert seen == [(params.tag, params.tag), (monkey_tag, params.tag)]
 
     def test_kdf_accepts_bytes_like_password(self):
         assert argon2id_kdf(

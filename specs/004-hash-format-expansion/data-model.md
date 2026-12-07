@@ -12,7 +12,7 @@ No storage schema changes. The round adds catalog metadata, one new value type (
 | `label` | string | display label |
 | `kind` | `fast` \| `salted` \| `adaptive` | `fast` = bare digest; `salted` = digest + separate salt; `adaptive` = verify-only, full string is the target |
 | `family` | string | one of the seven families |
-| `hashcat_mode` | integer \| null | verified mode number; `null` where hashcat has none |
+| `hashcat_mode` | integer \| null | verified hashcat mode number, or the generic mode the target converts to; `null` where hashcat has no equivalent |
 | `syntax` | string | operator-facing input hint |
 | (internal) `lengths` | list of int | bare-digest lengths; empty for `adaptive` |
 | (internal) `signature` | prefix \| detector \| none | how a pasted string is recognized |

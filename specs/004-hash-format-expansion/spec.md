@@ -156,9 +156,10 @@ The README, the changelog, the dashboard's release-notes page, and the version n
 
 ## Assumptions
 
-- Operator decisions of 2026-12-06: no existing format is removed; ASP.NET Identity V3 is included although hashcat has no mode for it; hashlists accept self-contained formats; an optional Argon2 accelerator for the Python backend is deferred to a later round.
-- Hashcat mode numbers were verified against the hashcat repository and wiki on 2026-12-06; the operator's list had three entries to correct (yescrypt is 36100, Django's SHA-1 mode is 124, ASP.NET Identity V3 has none). The numbers in `research.md` are authoritative for documentation.
+- Operator decisions of 2026-12-06: no existing format is removed; ASP.NET Identity V3 is included although hashcat has no native mode for it; hashlists accept self-contained formats; an optional Argon2 accelerator for the Python backend is deferred to a later round.
+- Hashcat mode numbers were verified against the hashcat repository and wiki on 2026-12-06; the operator's list had three entries to correct (yescrypt is 36100, Django's SHA-1 mode is 124, and ASP.NET Identity V3 has no native mode). The numbers in `research.md` are authoritative for documentation.
 - Input syntax follows hashcat wherever a hashcat mode exists; ASP.NET Identity V3 uses the framework's native base64 string.
+- Operator decision of 2026-12-07: the catalog reports ASP.NET Identity V3 as hashcat mode 12100 (PBKDF2-HMAC-SHA512; hashcat 8.x: 40034), the mode for its default PRF, because a PRF-2 AQ blob converts losslessly to `sha512:<iterations>:<base64 salt>:<base64 subkey>`; PRF 1 and 0 convert to `sha256:` / `sha1:` and use modes 10900 / 12000. SHA-512/224 and SHA-512/256 remain `null`; there is still no native AQ mode.
 - Kerberos support is etype 23 (RC4) only; WPA support is PSK records of types 1 and 2 with key versions 1 and 2, plus the SHA-256 PMKID variant; everything else in those families is out of scope.
 - yescrypt follows the reference implementation for every `$y$` parameter set that does not need a ROM.
 - The in-package Argon2id and yescrypt implementations are correct but slow by nature; the Rust backend is the practical choice for them. Their measured speeds are documented rather than hidden.

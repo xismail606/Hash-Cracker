@@ -128,6 +128,14 @@ export function IdentifyCard({
                               <div className="flex flex-col gap-0.5">
                                 <span className="font-semibold">{label(fmt.name)}</span>
                                 <span className="text-[10px] text-text-muted">{fmt.syntax}</span>
+                                {fmt.hashcat_mode == null && (
+                                  <span
+                                    className="text-[10px] font-semibold uppercase tracking-wide text-warning"
+                                    title="No hashcat mode; only the Python and Rust engines verify this format"
+                                  >
+                                    Py/Rust only
+                                  </span>
+                                )}
                               </div>
                             </label>
                           );

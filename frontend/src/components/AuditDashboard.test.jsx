@@ -8,10 +8,11 @@ const FORMATS_PAYLOAD = {
   algorithms: [
     { name: "md5", label: "MD5 (server)", kind: "fast", family: "common", hashcat_mode: 0, syntax: "32 hexadecimal characters" },
     { name: "sha256", label: "SHA-256 (server)", kind: "fast", family: "common", hashcat_mode: 1400, syntax: "64 hexadecimal characters" },
+    { name: "sha512_224", label: "SHA-512/224 (server)", kind: "fast", family: "common", hashcat_mode: null, syntax: "56 hexadecimal characters" },
     { name: "bcrypt", label: "bcrypt (server)", kind: "adaptive", family: "password_hashing", hashcat_mode: 3200, syntax: "$2… full stored hash string" },
     { name: "wpa", label: "WPA/WPA2 (server)", kind: "adaptive", family: "wireless", hashcat_mode: 22000, syntax: "WPA*<type>*<mic>*<ap mac>*<station mac>*<essid>[*…]" },
   ],
-  labels: { md5: "MD5 (server)", sha256: "SHA-256 (server)", bcrypt: "bcrypt (server)", wpa: "WPA/WPA2 (server)" },
+  labels: { md5: "MD5 (server)", sha256: "SHA-256 (server)", sha512_224: "SHA-512/224 (server)", bcrypt: "bcrypt (server)", wpa: "WPA/WPA2 (server)" },
   families: [
     { name: "common", label: "Common hashes" },
     { name: "password_hashing", label: "Password hashing (KDF)" },
@@ -150,6 +151,27 @@ describe("AuditDashboard", () => {
     expect(
       screen.queryByRole("radio", { name: "SHA-256 (server)" })
     ).not.toBeInTheDocument();
+  });
+
+  test("marks formats without a hashcat mode as Py/Rust only", async () => {
+    installFetch({
+      identify: {
+        valid: true,
+        ambiguous: false,
+        normalized: { length: 56 },
+        compatible_algorithms: ["sha512_224"],
+      },
+    });
+    render(<AuditDashboard />);
+
+    const user = userEvent.setup();
+    await user.type(
+      screen.getAllByPlaceholderText(/32-character/i)[0],
+      "a".repeat(56),
+    );
+    await user.click(screen.getAllByRole("button", { name: /identify format/i })[0]);
+
+    expect(await screen.findByText("Py/Rust only")).toBeInTheDocument();
   });
 
   test("a full brute-force start posts the expected multipart fields", async () => {

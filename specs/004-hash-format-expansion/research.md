@@ -21,7 +21,7 @@ The operator's list contained three errors. Verified numbers:
 | **Django (SHA-1)** | **124** | — | The list said "PBKDF2-SHA1 12400"; 12400 is BSDi Crypt. Django's hashcat mode is plain `sha1(salt.pass)` |
 | Drupal 7 | 7900 | 40020 | |
 | Joomla | 11 | — | md5($pass.$salt), `hash:salt` |
-| **ASP.NET Identity V3** | **none** | — | Not in hashcat at all |
+| **ASP.NET Identity V3** | **12100 (default PRF)** | 40034 | No native mode; the AQ blob is PBKDF2 and stores its PRF. PRF 2 (default) converts to `sha512:<iterations>:<base64 salt>:<base64 subkey>`; PRF 0/1 convert to `sha1:`/`sha256:` and use modes 12000/10900 |
 | scrypt | 8900 | — | |
 | Argon2id | 34000 | — | The module also accepts argon2d/argon2i; out of scope here |
 | NetNTLMv1 / NetNTLMv2 | 5500 / 5600 | — | 27000/27100 are the NT-hash-input variants, not in scope |
@@ -29,6 +29,8 @@ The operator's list contained three errors. Verified numbers:
 | WPA/WPA2 | 22000 | — | WPA-PBKDF2-PMKID+EAPOL |
 
 Module files for the renumbered modes no longer exist under their old numbers (`module_10000.c` is gone; `module_40022.c` is the file). The wiki's rendered table is partially broken (rows after 32501 are swallowed into one cell), so 34000 and 36100 only appear in its raw text. **Decision**: documentation quotes the original number, which current hashcat still accepts.
+
+**Amendment 2026-12-07**: the operator asked for a hashcat mode on ASP.NET Identity V3. There is still no native AQ mode in hashcat 8.1.0, but the blob is PBKDF2 with an explicit PRF, iteration count, salt, and subkey. The default PRF is HMAC-SHA512, so it maps to the generic PBKDF2-HMAC-SHA512 mode (12100; 8.x: 40034) once converted to `sha512:<iterations>:<base64 salt>:<base64 subkey>`; PRF 1 (HMAC-SHA256) and PRF 0 (HMAC-SHA1) convert to `sha256:` / `sha1:` and use modes 10900 / 12000. The SHA-512 conversion was verified against the reported target and its recovered password `P@ssw0rd!`. The catalog now reports 12100 for `aspnet_identity_v3` (the default PRF); `sha512_224` and `sha512_256` still have no equivalent and stay `null`.
 
 ## D2. Catalog placement, kinds, and families
 

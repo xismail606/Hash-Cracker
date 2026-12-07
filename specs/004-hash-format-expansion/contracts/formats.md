@@ -20,7 +20,7 @@ The first 23 entries are the Phase 11 registry, unchanged. The 20 new entries fo
 | 33 | `django_sha1` | Django (SHA-1) | adaptive | web | 124 |
 | 34 | `drupal7` | Drupal 7 | adaptive | web | 7900 |
 | 35 | `joomla` | Joomla | adaptive | web | 11 |
-| 36 | `aspnet_identity_v3` | ASP.NET Identity V3 | adaptive | web | `null` |
+| 36 | `aspnet_identity_v3` | ASP.NET Identity V3 | adaptive | web | 12100 |
 | 37 | `scrypt` | scrypt | adaptive | password_hashing | 8900 |
 | 38 | `argon2id` | Argon2id | adaptive | password_hashing | 34000 |
 | 39 | `netntlmv1` | NetNTLMv1 | adaptive | windows | 5500 |
@@ -28,6 +28,14 @@ The first 23 entries are the Phase 11 registry, unchanged. The 20 new entries fo
 | 41 | `krb5tgs` | Kerberos 5 TGS-REP (etype 23) | adaptive | windows | 13100 |
 | 42 | `krb5asrep` | Kerberos 5 AS-REP (etype 23) | adaptive | windows | 18200 |
 | 43 | `wpa` | WPA/WPA2 (PMKID/EAPOL) | adaptive | wireless | 22000 |
+
+`aspnet_identity_v3` has no native hashcat mode. Its payload is PBKDF2 with
+the PRF stored inside the blob: the catalog reports the mode for the default
+HMAC-SHA512 PRF, 12100 (hashcat 8.x: 40034), reached by converting the AQ blob
+to `sha512:<iterations>:<base64 salt>:<base64 subkey>`. PRF 1 (HMAC-SHA256)
+and PRF 0 (HMAC-SHA1) convert to `sha256:` / `sha1:` and use modes 10900 /
+12000. `sha512_224` and `sha512_256` have no hashcat equivalent and stay
+`null`.
 
 Family and hashcat mode of the existing 23:
 

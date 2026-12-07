@@ -35,7 +35,8 @@ pub struct Format {
     pub kind: Kind,
     /// Display family: common, salted, password_hashing, windows, linux, web, wireless.
     pub family: &'static str,
-    /// Verified hashcat 8.x mode number, or `None` when hashcat has no mode.
+    /// Verified hashcat mode number (original numbering), or `None` when
+    /// hashcat has no equivalent mode.
     pub hashcat_mode: Option<u32>,
     /// Operator-facing input hint.
     pub syntax: &'static str,
@@ -474,11 +475,14 @@ pub const FORMATS: &[Format] = &[
         "$S$<rounds><salt><hash>",
     ),
     structured("joomla", "Joomla", "web", Some(11), "<md5 hex>:<salt>"),
+    // No native hashcat mode: the AQ blob is PBKDF2-HMAC-SHA512, which
+    // hashcat cracks with mode 12100 after conversion to
+    // `sha512:<iterations>:<base64 salt>:<base64 subkey>`.
     structured(
         "aspnet_identity_v3",
         "ASP.NET Identity V3",
         "web",
-        None,
+        Some(12100),
         "base64 string starting with AQ",
     ),
     structured(
@@ -746,7 +750,7 @@ mod tests {
         assert_eq!(format_by_name("sha512_224").unwrap().hashcat_mode, None);
         assert_eq!(
             format_by_name("aspnet_identity_v3").unwrap().hashcat_mode,
-            None
+            Some(12100)
         );
     }
 
