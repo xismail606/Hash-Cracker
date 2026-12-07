@@ -44,8 +44,11 @@ pub fn serve_asset(static_dir: &Path, asset: &str) -> Response {
     let Ok(canonical) = candidate.canonicalize() else {
         return not_found();
     };
-    if !canonical.starts_with(static_dir.canonicalize().unwrap_or_else(|_| static_dir.to_path_buf()))
-    {
+    if !canonical.starts_with(
+        static_dir
+            .canonicalize()
+            .unwrap_or_else(|_| static_dir.to_path_buf()),
+    ) {
         return not_found();
     }
     let file_path = if canonical.is_dir() {
@@ -55,11 +58,8 @@ pub fn serve_asset(static_dir: &Path, asset: &str) -> Response {
     };
     match std::fs::read(&file_path) {
         Ok(bytes) => {
-            let mut response = (
-                [(header::CONTENT_TYPE, content_type(&file_path))],
-                bytes,
-            )
-                .into_response();
+            let mut response =
+                ([(header::CONTENT_TYPE, content_type(&file_path))], bytes).into_response();
             no_cache(response.headers_mut(), "no-cache");
             response
         }
@@ -103,7 +103,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("changelog")).unwrap();
         std::fs::write(dir.path().join("index.html"), "<html>ok</html>").unwrap();
-        std::fs::write(dir.path().join("changelog").join("index.html"), "<html>log</html>").unwrap();
+        std::fs::write(
+            dir.path().join("changelog").join("index.html"),
+            "<html>log</html>",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("app.js"), "console.log(1)").unwrap();
         dir
     }

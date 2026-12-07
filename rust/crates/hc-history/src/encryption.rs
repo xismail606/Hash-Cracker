@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use aes::Aes128;
 use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyInit, KeyIvInit};
+use aes::Aes128;
 use base64::Engine;
 use hmac::Mac;
 use rand::RngCore;
@@ -148,8 +148,7 @@ pub fn ensure_salt(store: &Store) -> Result<String, HistoryError> {
 /// the derived key. First call with a passphrase stores the verify token.
 pub fn init(store: &Store, passphrase: &str) -> Result<[u8; KEY_LEN], HistoryError> {
     let salt = ensure_salt(store)?;
-    let key = derive_key(passphrase, &salt)
-        .map_err(|e| HistoryError(e.0))?;
+    let key = derive_key(passphrase, &salt).map_err(|e| HistoryError(e.0))?;
     match store.meta_get(ENC_VERIFY_KEY)? {
         None => {
             let token = verify_token(&key).map_err(|e| HistoryError(e.0))?;
@@ -260,11 +259,7 @@ mod parity_tests {
     /// Python: hashlib.scrypt(b"test1234", salt=<hex>, n=2**14, r=8, p=1, dklen=32)
     #[test]
     fn scrypt_matches_hashlib() {
-        let key = derive_key(
-            "test1234",
-            "a1f1fb2455081a976293a1e33609ca36",
-        )
-        .unwrap();
+        let key = derive_key("test1234", "a1f1fb2455081a976293a1e33609ca36").unwrap();
         assert_eq!(
             hex::encode(key),
             "453d0b9e807b64c8c5a993caf101a4495ad8040286252cb1679f6ce9155cc226"
@@ -279,11 +274,7 @@ mod fernet_parity_tests {
     /// Python: Fernet(urlsafe_b64encode(key453d...)).encrypt(b"ok")
     #[test]
     fn decrypts_python_fernet_token() {
-        let key = derive_key(
-            "test1234",
-            "a1f1fb2455081a976293a1e33609ca36",
-        )
-        .unwrap();
+        let key = derive_key("test1234", "a1f1fb2455081a976293a1e33609ca36").unwrap();
         let token = "gAAAAABq_gp8etf3DQRZges9HdJTlUOHS0NC51XwQ2LblBBy_MTnW2NnkKq9xkAtJKxXxmg45JFr9xk5QOvnR6xJOACQP5PeEw==";
         let plain = fernet_decrypt(&key, token).expect("decrypts python token");
         assert_eq!(plain, b"ok");

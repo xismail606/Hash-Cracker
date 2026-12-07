@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+use hc_core::formats;
+
 use cmd_audit::{AuditRequest, Mode};
 
 /// Arguments for the `audit` subcommand (boxed to keep the enum lean).
@@ -187,12 +189,13 @@ fn main() {
             };
             cmd_audit::run(request)
         }
-        Commands::Benchmark { seconds, algorithms } => {
-            cmd_benchmark::run(cmd_benchmark::BenchmarkRequest {
-                seconds,
-                algorithms,
-            })
-        }
+        Commands::Benchmark {
+            seconds,
+            algorithms,
+        } => cmd_benchmark::run(cmd_benchmark::BenchmarkRequest {
+            seconds,
+            algorithms,
+        }),
         Commands::History {
             limit,
             passphrase,
@@ -224,7 +227,10 @@ fn main() {
 
 /// Shared serve path: same router as the hc-server binary, loopback-only.
 fn cmd_serve(port: u16, static_dir: Option<PathBuf>, database: Option<PathBuf>) -> i32 {
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(err) => {
             eprintln!("Cannot start async runtime: {err}");
@@ -274,31 +280,43 @@ fn cmd_identify(hash: &str) -> i32 {
             cmd_audit::EXIT_INVALID
         }
         Ok(assessment) => {
-            println!(
-                "Hash shape: {} hexadecimal characters.",
-                assessment.normalized.len()
-            );
-            if assessment.ambiguous {
-                let names: Vec<String> = assessment
-                    .compatible_algorithms
-                    .iter()
-                    .map(|a| a.to_uppercase())
-                    .collect();
-                let choices: Vec<String> = assessment
-                    .compatible_algorithms
-                    .iter()
-                    .map(|a| format!("--algorithm {a}"))
-                    .collect();
-                println!("Compatible supported formats: {}", names.join(", "));
+            if assessment.signature {
+                let algorithm = assessment.compatible_algorithms[0];
+                let label = formats::format_by_name(algorithm)
+                    .map(|f| f.label)
+                    .unwrap_or(algorithm);
                 println!(
-                    "This shape is ambiguous: several supported formats share it, so
+                    "Hash signature: {} (full stored hash string)",
+                    label.to_uppercase()
+                );
+                println!("Compatible supported format: {}", algorithm.to_uppercase());
+            } else {
+                println!(
+                    "Hash shape: {} hexadecimal characters.",
+                    assessment.normalized.len()
+                );
+                if assessment.ambiguous {
+                    let names: Vec<String> = assessment
+                        .compatible_algorithms
+                        .iter()
+                        .map(|a| a.to_uppercase())
+                        .collect();
+                    let choices: Vec<String> = assessment
+                        .compatible_algorithms
+                        .iter()
+                        .map(|a| format!("--algorithm {a}"))
+                        .collect();
+                    println!("Compatible supported formats: {}", names.join(", "));
+                    println!(
+                        "This shape is ambiguous: several supported formats share it, so
 the algorithm cannot be proven from structure alone. Select one
 explicitly when running an audit ({}).",
-                    choices.join(" or ")
-                );
-            } else {
-                let algorithm = assessment.compatible_algorithms[0];
-                println!("Compatible supported format: {}", algorithm.to_uppercase());
+                        choices.join(" or ")
+                    );
+                } else {
+                    let algorithm = assessment.compatible_algorithms[0];
+                    println!("Compatible supported format: {}", algorithm.to_uppercase());
+                }
             }
             cmd_audit::EXIT_OK
         }

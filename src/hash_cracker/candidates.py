@@ -24,11 +24,14 @@ from pathlib import Path
 
 from .algorithms import (
     ALGORITHM_NAMES,
+    PREFIX_SIGNATURES,
     HashInputError,
-    is_adaptive,
+    check_hash_neighbour,
+    format_error_message,
     is_salted,
     select_algorithm,
 )
+from .structured import FormatError, detect_structured
 
 DEFAULT_BATCH_SIZE = 8192
 
@@ -65,9 +68,8 @@ def count_dictionary_lines(path: str | Path) -> int | None:
 def parse_hashlist(path: str | Path) -> list[dict]:
     """Parse and fully validate a hashlist file before any processing.
 
-    Each non-empty, non-comment line is one target: either
-    ``algorithm:hash`` (explicit selection, e.g. ``md5:8743b520...``) or a
-    bare hash whose shape resolves to exactly one supported format. Salted
+    Each non-empty, non-comment line resolves by whole-line signature and
+    structure before an optional ``algorithm:hash`` prefix. Salted fast
     formats are rejected because a hashlist carries no per-target salt.
 
     Returns a list of ``{"algorithm", "hash", "line"}`` entries. Raises
@@ -84,35 +86,65 @@ def parse_hashlist(path: str | Path) -> list[dict]:
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            if ":" in line:
-                algorithm, _, value = line.partition(":")
-                algorithm = algorithm.strip().lower()
-                if algorithm not in ALGORITHM_NAMES:
-                    raise HashInputError(
-                        f"Hashlist line {lineno}: unknown algorithm {algorithm!r}."
-                    )
-                if is_salted(algorithm) or is_adaptive(algorithm):
-                    raise HashInputError(
-                        f"Hashlist line {lineno}: format {algorithm} is not "
-                        "supported in hashlists."
-                    )
-                try:
-                    assessment, algorithm = select_algorithm(value, algorithm)
-                except HashInputError as exc:
-                    raise HashInputError(f"Hashlist line {lineno}: {exc}") from exc
-            else:
-                try:
-                    assessment, algorithm = select_algorithm(line, None)
-                except HashInputError as exc:
-                    raise HashInputError(f"Hashlist line {lineno}: {exc}") from exc
+            algorithm, normalized = _resolve_hashlist_line(line, lineno)
             entries.append(
                 {
                     "id": len(entries),
                     "algorithm": algorithm,
-                    "hash": assessment.normalized,
+                    "hash": normalized,
                     "line": lineno,
                 }
             )
     if not entries:
         raise HashInputError("The hashlist file contains no targets.")
     return entries
+
+
+def _resolve_hashlist_line(line: str, lineno: int) -> tuple[str, str]:
+    """Resolve a hashlist target using contracts/formats.md §6 precedence."""
+    def wrap(message: str) -> HashInputError:
+        return HashInputError(f"Hashlist line {lineno}: {message}")
+
+    try:
+        check_hash_neighbour(line)
+    except HashInputError as exc:
+        raise wrap(str(exc)) from exc
+    signature = next(
+        (name for prefix, name in PREFIX_SIGNATURES if line.startswith(prefix)), None
+    )
+    if signature is not None:
+        try:
+            assessment, algorithm = select_algorithm(line, signature)
+        except HashInputError as exc:
+            raise wrap(str(exc)) from exc
+        return algorithm, assessment.normalized
+
+    try:
+        detected = detect_structured(line)
+    except FormatError as exc:
+        raise wrap(format_error_message(exc)) from exc
+    if detected is not None:
+        try:
+            assessment, algorithm = select_algorithm(line, detected)
+        except HashInputError as exc:
+            raise wrap(str(exc)) from exc
+        return algorithm, assessment.normalized
+
+    if ":" in line:
+        algorithm, _, value = line.partition(":")
+        algorithm = algorithm.strip().lower()
+        if algorithm not in ALGORITHM_NAMES:
+            raise wrap(f"unknown algorithm {algorithm!r}.")
+        if is_salted(algorithm):
+            raise wrap(f"format {algorithm} is not supported in hashlists.")
+        try:
+            assessment, algorithm = select_algorithm(value, algorithm)
+        except HashInputError as exc:
+            raise wrap(str(exc)) from exc
+        return algorithm, assessment.normalized
+
+    try:
+        assessment, algorithm = select_algorithm(line, None)
+    except HashInputError as exc:
+        raise wrap(str(exc)) from exc
+    return algorithm, assessment.normalized

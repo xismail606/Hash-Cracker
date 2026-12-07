@@ -1,6 +1,11 @@
 """Wordlist streaming tests: chunking, line handling, encoding resilience."""
 
-from hash_cracker.candidates import count_dictionary_lines, iter_wordlist_batches
+import hashlib
+
+import pytest
+
+from hash_cracker.algorithms import HashInputError
+from hash_cracker.candidates import count_dictionary_lines, iter_wordlist_batches, parse_hashlist
 
 
 def write_wordlist(tmp_path, text):
@@ -52,3 +57,46 @@ class TestCountDictionaryLines:
 
     def test_unreadable_returns_none(self, tmp_path):
         assert count_dictionary_lines(tmp_path / "missing.txt") is None
+
+
+class TestParseHashlist:
+    def test_joomla_whole_line_is_detected_before_colon_prefix(self, tmp_path):
+        stored = hashlib.md5(b"hashcatsalt").hexdigest() + ":salt"
+        path = tmp_path / "hashes.txt"
+        path.write_text(stored + "\n", encoding="utf-8")
+
+        targets = parse_hashlist(path)
+
+        assert [(target["algorithm"], target["hash"]) for target in targets] == [
+            ("joomla", stored)
+        ]
+
+    def test_explicit_self_contained_prefix_is_validated(self, tmp_path):
+        stored = hashlib.md5(b"hashcatsalt").hexdigest() + ":salt"
+        path = tmp_path / "hashes.txt"
+        path.write_text(f"joomla:{stored}\n", encoding="utf-8")
+
+        targets = parse_hashlist(path)
+
+        assert targets[0]["algorithm"] == "joomla"
+        assert targets[0]["hash"] == stored
+
+    def test_salted_fast_hashlist_prefix_remains_refused(self, tmp_path):
+        path = tmp_path / "hashes.txt"
+        path.write_text("md5_pass_salt:8743b52063cd84097a65d1633f5c74f5\n", encoding="utf-8")
+
+        with pytest.raises(HashInputError) as error:
+            parse_hashlist(path)
+        assert str(error.value) == (
+            "Hashlist line 1: format md5_pass_salt is not supported in hashlists."
+        )
+
+    def test_hashlist_neighbor_error_keeps_line_number(self, tmp_path):
+        path = tmp_path / "hashes.txt"
+        path.write_text("$argon2i$unsupported\n", encoding="utf-8")
+
+        with pytest.raises(HashInputError) as error:
+            parse_hashlist(path)
+        assert str(error.value) == (
+            "Hashlist line 1: Only the Argon2id variant ($argon2id$) is supported."
+        )

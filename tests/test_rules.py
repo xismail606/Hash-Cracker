@@ -14,15 +14,25 @@ class TestParseHashlist:
             "md5:8743b52063cd84097a65d1633f5c74f5\n"
             "# a comment\n"
             "\n"
-            "sha256:127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df2caba935\n",
+            "sha384:" + "2" * 96 + "\n",
             encoding="utf-8",
         )
         entries = parse_hashlist(path)
         assert [(e["algorithm"], e["hash"]) for e in entries] == [
             ("md5", "8743b52063cd84097a65d1633f5c74f5"),
-            ("sha256", "127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df2caba935"),
+            ("sha384", "2" * 96),
         ]
         assert [e["id"] for e in entries] == [0, 1]
+
+    def test_kdf_prefix_line_is_parsed_as_pbkdf2_not_as_a_prefix(self, tmp_path):
+        # Phase 12 (contracts/formats.md §6): a line starting with "sha256:"
+        # is routed to the PBKDF2-HMAC-SHA256 parser; a bare digest after the
+        # prefix is refused with that parser's own error, not read as
+        # "algorithm:hash".
+        path = tmp_path / "list.txt"
+        path.write_text("sha256:" + "1" * 64 + "\n", encoding="utf-8")
+        with pytest.raises(HashInputError, match="not a valid PBKDF2-HMAC-SHA256"):
+            parse_hashlist(path)
 
     def test_bare_ambiguous_shape_rejected(self, tmp_path):
         path = tmp_path / "list.txt"
@@ -36,13 +46,13 @@ class TestParseHashlist:
         path = tmp_path / "list.txt"
         path.write_text(
             "MD5:8743B52063CD84097A65D1633F5C74F5\n"
-            "sha256:127E6FBFE24A750E72930C220A8E138275656B8E5D8F48A98C3C92DF2CABA935\n",
+            "sha384:" + "A" * 96 + "\n",
             encoding="utf-8",
         )
         entries = parse_hashlist(path)
         assert [e["hash"] for e in entries] == [
             "8743b52063cd84097a65d1633f5c74f5",
-            "127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df2caba935",
+            "a" * 96,
         ]
 
     def test_unknown_algorithm_rejected_with_line_number(self, tmp_path):

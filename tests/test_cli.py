@@ -15,6 +15,29 @@ def test_progress_limit_follows_known_run_boundaries(total_space, budget, expect
     assert _progress_limit(total_space, budget) == expected
 
 
+def test_identify_prints_signature_for_adaptive_string(capsys):
+    from hash_cracker.cli import main
+
+    exit_code = main(["identify", "$2b$12$KIXQJ1Q5Q5Q5Q5Q5Q5Q5Qe"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Hash signature: BCRYPT (full stored hash string)" in output
+    assert "Compatible supported format: BCRYPT" in output
+    assert "Hash shape:" not in output
+
+
+def test_identify_rejects_malformed_look_alike(capsys):
+    from hash_cracker.cli import main
+
+    exit_code = main(["identify", "$z$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vx"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "Invalid hash input:" in captured.err
+    assert captured.out == ""
+
+
 def test_hashlist_no_store_option_omits_match_plaintext_from_history(tmp_path, capsys):
     from hashlib import md5
 

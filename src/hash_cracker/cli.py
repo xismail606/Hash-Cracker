@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import __version__
 from .algorithms import (
+    ALGORITHM_LABELS,
     ALGORITHM_NAMES,
     HashInputError,
     assess_hash,
@@ -108,6 +109,14 @@ def cmd_identify(args: argparse.Namespace) -> int:
     except HashInputError as exc:
         print(f"Invalid hash input: {exc}", file=sys.stderr)
         return EXIT_INVALID
+    if assessment.signature:
+        algorithm = assessment.compatible_algorithms[0]
+        print(
+            f"Hash signature: {ALGORITHM_LABELS[algorithm].upper()} "
+            "(full stored hash string)"
+        )
+        print(f"Compatible supported format: {algorithm.upper()}")
+        return EXIT_OK
     if assessment.ambiguous:
         names = ", ".join(a.upper() for a in assessment.compatible_algorithms)
         choice = " or ".join(f"--algorithm {a}" for a in assessment.compatible_algorithms)

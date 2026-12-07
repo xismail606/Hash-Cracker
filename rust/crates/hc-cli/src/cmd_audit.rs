@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use hc_core::bruteforce::{
-    self, format_commas, BruteforceSource, HARD_MAX_BUDGET,
-};
+use hc_core::bruteforce::{self, format_commas, BruteforceSource, HARD_MAX_BUDGET};
 use hc_core::candidates::{self, DictionarySource, HashlistTarget};
 use hc_core::engine::{
     self, CandidateStream, Control, HashlistOptions, HashlistResult, RunResult,
@@ -99,7 +97,9 @@ pub fn run(request: AuditRequest) -> i32 {
 fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
     // 1. Target selection: exactly one of a positional hash or --hashlist.
     if request.hashlist.is_some() && request.hash.is_some() {
-        return Err(AuditError("Provide either HASH or --hashlist PATH, not both.".into()));
+        return Err(AuditError(
+            "Provide either HASH or --hashlist PATH, not both.".into(),
+        ));
     }
     if request.hashlist.is_none() && request.hash.is_none() {
         return Err(AuditError("Provide HASH or --hashlist PATH.".into()));
@@ -108,7 +108,9 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
     // 2. Rules preset (dictionary only).
     let variants_for = if request.rules != "none" {
         if request.mode != Mode::Dictionary {
-            return Err(AuditError("--rules applies to dictionary mode only.".into()));
+            return Err(AuditError(
+                "--rules applies to dictionary mode only.".into(),
+            ));
         }
         match resolve_rules_preset(&request.rules) {
             Ok(resolved) => resolved,
@@ -223,9 +225,8 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
         }
         Mode::BruteForce => {
             let spec = request.charset.clone().unwrap_or_default();
-            let resolved = bruteforce::resolve_charset(&spec).map_err(|e| {
-                AuditError(format!("Invalid audit options: {e}"))
-            })?;
+            let resolved = bruteforce::resolve_charset(&spec)
+                .map_err(|e| AuditError(format!("Invalid audit options: {e}")))?;
             let min_length = request.min_length.unwrap_or(0);
             let max_length = request.max_length.unwrap_or(0);
             let (resolved_alphabet, space) = bruteforce::validate_bruteforce_options(
@@ -342,15 +343,9 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
     // 10. Result output (section parity with the Python CLI).
     match &result {
         EngineOutcome::Single(result) => {
-            println!(
-                "Status    : {}",
-                status_label(result.status)
-            );
+            println!("Status    : {}", status_label(result.status));
             println!("Attempts  : {}", crate::output::commas(result.attempts));
-            println!(
-                "Elapsed   : {:.2}s",
-                result.elapsed_ms as f64 / 1000.0
-            );
+            println!("Elapsed   : {:.2}s", result.elapsed_ms as f64 / 1000.0);
             println!("Workers   : {workers}");
             if result.status == STATUS_MATCH {
                 println!(
@@ -366,24 +361,25 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
             }
         }
         EngineOutcome::Hashlist(result) => {
-            println!(
-                "Status    : {}",
-                status_label(result.status)
-            );
+            println!("Status    : {}", status_label(result.status));
             println!("Attempts  : {}", crate::output::commas(result.attempts));
-            println!(
-                "Elapsed   : {:.2}s",
-                result.elapsed_ms as f64 / 1000.0
-            );
+            println!("Elapsed   : {:.2}s", result.elapsed_ms as f64 / 1000.0);
             println!("Workers   : {workers}");
             let matched_count = result
                 .targets
                 .iter()
                 .filter(|t| t.status == STATUS_MATCH)
                 .count();
-            println!("Targets   : {matched_count}/{} matched", result.targets.len());
+            println!(
+                "Targets   : {matched_count}/{} matched",
+                result.targets.len()
+            );
             for t in &result.targets {
-                let mark = if t.status == STATUS_MATCH { "MATCH   " } else { "no match" };
+                let mark = if t.status == STATUS_MATCH {
+                    "MATCH   "
+                } else {
+                    "no match"
+                };
                 let plaintext = t.matched_plaintext.as_deref().unwrap_or("-");
                 println!(
                     "  [{mark}] {:<16} {}...  plaintext={plaintext}",
@@ -399,9 +395,7 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
         Ok(store) => store,
         Err(e) => {
             eprintln!("History storage failed: {e}");
-            eprintln!(
-                "The audit finished but the result could not be recorded in local history."
-            );
+            eprintln!("The audit finished but the result could not be recorded in local history.");
             return Ok(EXIT_STORAGE);
         }
     };
@@ -409,15 +403,16 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
     // Encryption-at-rest init (CLI-only path; the dashboard withholds instead).
     let mut plaintext_key: Option<[u8; 32]> = None;
     if request.encrypt {
-        let passphrase = match crate::cmd_history::resolve_new_passphrase(request.passphrase.as_deref()) {
-            Some(value) => value,
-            None => {
-                eprintln!(
-                    "Passphrases do not match or are empty; the audit result was not saved."
-                );
-                return Ok(EXIT_INVALID);
-            }
-        };
+        let passphrase =
+            match crate::cmd_history::resolve_new_passphrase(request.passphrase.as_deref()) {
+                Some(value) => value,
+                None => {
+                    eprintln!(
+                        "Passphrases do not match or are empty; the audit result was not saved."
+                    );
+                    return Ok(EXIT_INVALID);
+                }
+            };
         match hc_history::init(&store, &passphrase) {
             Ok(key) => plaintext_key = Some(key),
             Err(e) => {
@@ -434,7 +429,7 @@ fn run_inner(request: AuditRequest) -> Result<i32, AuditError> {
             (other, _) => other.clone(),
         }
     };
-    
+
     match (&result, &targets) {
         (EngineOutcome::Hashlist(result), Some(_targets)) => {
             let id = uuid_v4_hex();

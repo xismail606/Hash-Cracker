@@ -76,7 +76,7 @@ class TestIdentify:
             json={"hash": "127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df2caba935"},
         ).get_json()
         assert payload["valid"] is True
-        assert payload["compatible_algorithms"] == ["sha256", "sha512_256"]
+        assert payload["compatible_algorithms"] == ["sha256", "sha512_256", "sha3_256"]
 
     def test_32hex_ambiguous(self, client):
         payload = client.post(
@@ -110,6 +110,34 @@ class TestFormatsEndpoint:
         for entry in payload["algorithms"]:
             assert entry["name"] in payload["labels"]
             assert entry["kind"] in ("fast", "salted", "adaptive")
+
+    def test_catalog_carries_family_mode_and_syntax(self, client):
+        payload = client.get("/api/formats").get_json()
+        family_names = [family["name"] for family in payload["families"]]
+        assert family_names == [
+            "common",
+            "salted",
+            "password_hashing",
+            "windows",
+            "linux",
+            "web",
+            "wireless",
+        ]
+        assert len(payload["algorithms"]) == 43
+        for entry in payload["algorithms"]:
+            assert list(entry) == [
+                "name",
+                "label",
+                "kind",
+                "family",
+                "hashcat_mode",
+                "syntax",
+            ]
+            assert entry["family"] in family_names
+            assert entry["hashcat_mode"] is None or isinstance(
+                entry["hashcat_mode"], int
+            )
+            assert isinstance(entry["syntax"], str) and entry["syntax"]
 
 
 class TestAuditLifecycle:

@@ -122,7 +122,11 @@ mod tests {
         let names: Vec<_> = all.iter().map(|m| m.algorithm.as_str()).collect();
         let expected: Vec<_> = formats::ALGORITHM_NAMES
             .iter()
-            .filter(|n| formats::format_by_name(n).map(|f| !f.is_adaptive()).unwrap_or(false))
+            .filter(|n| {
+                formats::format_by_name(n)
+                    .map(|f| !f.is_adaptive())
+                    .unwrap_or(false)
+            })
             .copied()
             .collect();
         assert_eq!(names, expected);

@@ -13,13 +13,13 @@
 
 An offline hash-cracking and password-auditing project with **two coexisting backends — Python and Rust**. It identifies supported hash formats, compares a target against either a supplied dictionary or a bounded brute-force search, provides both a CLI and local web dashboard, and stores audit results in SQLite. You choose which backend to install and which one serves the dashboard; both share the same audit history.
 
-> **Project status: Implemented.** All 33 v1 tasks, the v2 feature expansion (salted formats, hashlists, mutation rules, benchmark, pause/resume, dashboard export/ETA, plaintext withholding/encryption, RIPEMD-160 and adaptive formats), the v3 maintenance round, and the Phase 11 Rust backend (two coexisting backends with install/serve backend prompts, a shared audit store, and cross-backend encryption) are complete — backed by a 175-test pytest suite (including cross-backend parity tests), a 115-test Rust suite, and CI. See the [Phase 11 quickstart](specs/003-rust-backend/quickstart.md) for setup and validated scenarios.
+> **Project status: Implemented through Phase 12.** The Python and Rust backends support 43 formats, with shared format vectors and matching identification and audit behavior. See the [Phase 12 quickstart](specs/004-hash-format-expansion/quickstart.md) for validation commands and scenarios.
 
 ## Project Overview
 
 The project demonstrates hash structure analysis, candidate generation, multiprocessing, CLI and web interface development, and local audit reporting. It is designed for authorized assessment of hashes and candidate inputs controlled by the operator. Hash checks run locally; the application does not attempt logins or contact remote targets.
 
-Both interfaces call the same Python audit engine. The engine supports:
+Each backend provides the same audit features through its own engine and exposes them through the CLI and local dashboard:
 
 - **Dictionary mode**: compare the target against each entry in a finite local wordlist, with optional mutation rules (leetspeak, digit suffixes, …).
 - **Hashlist mode**: audit many targets (one per line in a hashlist file) against one candidate stream in a single pass.
@@ -30,25 +30,91 @@ Both interfaces call the same Python audit engine. The engine supports:
 
 ## Supported Hashes
 
-| Algorithm   | Format                          | Support                        |
-| ----------- | ------------------------------- | ------------------------------ |
-| LM          | 16 or 32 hexadecimal characters | Yes                            |
-| MD5         | 32 hexadecimal characters       | Yes                            |
-| NTLM        | 32 hexadecimal characters       | Yes                            |
-| MD4         | 32 hexadecimal characters       | Yes                            |
-| SHA-1       | 40 hexadecimal characters       | Yes                            |
-| SHA-224     | 56 hexadecimal characters       | Yes                            |
-| SHA-256     | 64 hexadecimal characters       | Yes                            |
-| SHA-384     | 96 hexadecimal characters       | Yes                            |
-| SHA-512     | 128 hexadecimal characters      | Yes                            |
-| RIPEMD-160  | 40 hexadecimal characters       | Yes (pure-Python, hashcat 600) |
-| SHA-512/224 | 56 hexadecimal characters       | Yes                            |
-| SHA-512/256 | 64 hexadecimal characters       | Yes                            |
-| bcrypt      | full hash string ($2…)          | Yes (slow — see note)          |
-| sha512crypt | full hash string ($6$…)         | Yes (slow — see note)          |
-| phpass      | full hash string ($P$…)         | Yes (slow — see note)          |
+| Algorithm         | Format                                          | Family          | hashcat | Shape                                    |
+| ----------------- | ----------------------------------------------- | --------------- | ------- | ---------------------------------------- |
+| md5               | MD5                                             | common          | 0       | 32 hexadecimal characters                |
+| sha256            | SHA-256                                         | common          | 1400    | 64 hexadecimal characters                |
+| ntlm              | NTLM                                            | windows         | 1000    | 32 hexadecimal characters                |
+| sha1              | SHA-1                                           | common          | 100     | 40 hexadecimal characters                |
+| sha224            | SHA-224                                         | common          | 1300    | 56 hexadecimal characters                |
+| sha384            | SHA-384                                         | common          | 10800   | 96 hexadecimal characters                |
+| sha512            | SHA-512                                         | common          | 1700    | 128 hexadecimal characters               |
+| md4               | MD4                                             | common          | 900     | 32 hexadecimal characters                |
+| lm                | LM                                              | windows         | 3000    | 16 or 32 hexadecimal characters          |
+| md5_pass_salt     | md5($pass.$salt)                                | salted          | 10      | 32 hexadecimal characters + salt         |
+| md5_salt_pass     | md5($salt.$pass)                                | salted          | 20      | 32 hexadecimal characters + salt         |
+| sha1_pass_salt    | sha1($pass.$salt)                               | salted          | 110     | 40 hexadecimal characters + salt         |
+| sha1_salt_pass    | sha1($salt.$pass)                               | salted          | 120     | 40 hexadecimal characters + salt         |
+| sha256_pass_salt  | sha256($pass.$salt)                             | salted          | 1410    | 64 hexadecimal characters + salt         |
+| sha256_salt_pass  | sha256($salt.$pass)                             | salted          | 1420    | 64 hexadecimal characters + salt         |
+| sha512_pass_salt  | sha512($pass.$salt)                             | salted          | 1710    | 128 hexadecimal characters + salt        |
+| sha512_salt_pass  | sha512($salt.$pass)                             | salted          | 1720    | 128 hexadecimal characters + salt        |
+| sha512_224        | SHA-512/224                                     | common          | none    | 56 hexadecimal characters                |
+| sha512_256        | SHA-512/256                                     | common          | none    | 64 hexadecimal characters                |
+| ripemd160         | RIPEMD-160                                      | common          | 600     | 40 hexadecimal characters                |
+| bcrypt            | bcrypt                                          | password_hashing| 3200    | $2… full stored hash string              |
+| sha512crypt       | sha512crypt                                     | linux           | 1800    | $6$… full stored hash string             |
+| phpass            | phpass                                          | web             | 400     | $P$… full stored hash string             |
+| sha3_256          | SHA3-256                                        | common          | 17400   | 64 hexadecimal characters                |
+| sha3_512          | SHA3-512                                        | common          | 17600   | 128 hexadecimal characters               |
+| md5crypt          | md5crypt                                        | linux           | 500     | $1$<salt>$<digest>                       |
+| sha256crypt       | sha256crypt                                     | linux           | 7400    | $5$[rounds=N$]<salt>$<digest>            |
+| yescrypt          | yescrypt                                        | linux           | 36100   | $y$<params>$<salt>$<digest>              |
+| pbkdf2_sha1       | PBKDF2-HMAC-SHA1                                | password_hashing| 12000   | sha1:<iterations>:<base64 salt>:<digest> |
+| pbkdf2_sha256     | PBKDF2-HMAC-SHA256                              | password_hashing| 10900   | sha256:<iterations>:<base64 salt>:<digest> |
+| pbkdf2_sha512     | PBKDF2-HMAC-SHA512                              | password_hashing| 12100   | sha512:<iterations>:<base64 salt>:<digest> |
+| django_pbkdf2_sha256 | Django (PBKDF2-SHA256)                        | web             | 10000   | pbkdf2_sha256$<iterations>$<salt>$<digest> |
+| django_sha1       | Django (SHA-1)                                  | web             | 124     | sha1$<salt>$<hex digest>                 |
+| drupal7           | Drupal 7                                        | web             | 7900    | $S$<rounds><salt><hash>                  |
+| joomla            | Joomla                                          | web             | 11      | <md5 hex>:<salt>                         |
+| aspnet_identity_v3| ASP.NET Identity V3                             | web             | 12100   | base64 string starting with AQ           |
+| scrypt            | scrypt                                          | password_hashing| 8900    | SCRYPT:<N>:<r>:<p>:<base64 salt>:<digest> |
+| argon2id          | Argon2id                                        | password_hashing| 34000   | $argon2id$v=19$m=…,t=…,p=…$<salt>$<tag>   |
+| netntlmv1         | NetNTLMv1                                       | windows         | 5500    | user::domain:<client challenge>:<response>:<challenge> |
+| netntlmv2         | NetNTLMv2                                       | windows         | 5600    | user::domain:<challenge>:<digest>:<blob> |
+| krb5tgs           | Kerberos 5 TGS-REP (etype 23)                   | windows         | 13100   | $krb5tgs$23$*user$realm$spn*$checksum$edata2 |
+| krb5asrep         | Kerberos 5 AS-REP (etype 23)                    | windows         | 18200   | $krb5asrep$23$user@realm:checksum$edata2 |
+| wpa               | WPA/WPA2 (PMKID/EAPOL)                          | wireless        | 22000   | WPA*<type>*<mic>*<ap mac>*<station mac>*<essid>[*…] |
 
-Hash length and character structure help identify a format, but do not always prove the algorithm. MD5, NTLM, MD4, and the full 32-hex LM digest share the same 32-character hexadecimal shape. The tool reports all four and requires an explicit selection. NTLM uses Passlib's `nthash`; LM uses Passlib's `lmhash` — a 16-hex LM target compares only the first 8-byte DES block (matching hashcat mode 3000, identifying passwords by their first seven characters) while a 32-hex LM target compares both blocks (first fourteen characters). MD5, SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512 use Python's `hashlib`; MD4 reuses the pure-Python MD4 implementation from the NTLM fallback (validated against RFC 1320 test vectors). RIPEMD-160 is a dependency-free pure-Python implementation validated against the official test vectors. Adaptive formats (bcrypt, sha512crypt, phpass) verify against the full stored hash string via Passlib and are extremely slow — keep their brute-force budgets small (the `benchmark` command reports real per-algorithm throughput). Eight salted fast-hash formats are also supported (`md5($pass.$salt)`, `md5($salt.$pass)`, `sha1($pass.$salt)`, `sha1($salt.$pass)`, `sha256($pass.$salt)`, `sha256($salt.$pass)`, `sha512($pass.$salt)`, `sha512($salt.$pass)`) — pass the known salt with `--salt` (CLI) or the dashboard salt field.
+ASP.NET Identity V3 has no native hashcat mode. The catalog reports the PBKDF2 mode for its default PRF, HMAC-SHA512: 12100 (hashcat 8.x: 40034). The `AQ` blob stores its own PRF, and the conversion follows it - `sha512:<iterations>:<base64 salt>:<base64 subkey>` for PRF 2 (HMAC-SHA512), `sha256:...` for PRF 1 (mode 10900), and `sha1:...` for PRF 0 (mode 12000). SHA-512/224 and SHA-512/256 are different algorithms from SHA2-224/256 and have no hashcat mode at all: their table cell reads `none` and the dashboard labels them **Py/Rust only**, because hashcat cannot verify them and this tool's Python and Rust engines can.
+
+Hash length and character structure help identify a format, but do not always prove the algorithm. MD5, NTLM, MD4, and the full 32-hex LM digest share the same 32-character hexadecimal shape. The tool reports all four and requires an explicit selection. NTLM uses Passlib's `nthash`; LM uses Passlib's `lmhash` — a 16-hex LM target compares only the first 8-byte DES block (matching hashcat mode 3000, identifying passwords by their first seven characters) while a 32-hex LM target compares both blocks (first fourteen characters). MD5, SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512 use Python's `hashlib`; MD4 reuses the pure-Python MD4 implementation from the NTLM fallback (validated against RFC 1320 test vectors). SHA3-256 and SHA3-512 use Python's `hashlib` `sha3_256`/`sha3_512` constructors. RIPEMD-160 is a dependency-free pure-Python implementation validated against the official test vectors.
+
+Adaptive formats (bcrypt, sha512crypt, phpass) verify against the full stored hash string via Passlib and are extremely slow — keep their brute-force budgets small (the `benchmark` command reports real per-algorithm throughput).
+
+Eight salted fast-hash formats are also supported (`md5($pass.$salt)`, `md5($salt.$pass)`, `sha1($pass.$salt)`, `sha1($salt.$pass)`, `sha256($pass.$salt)`, `sha256($salt.$pass)`, `sha512($pass.$salt)`, `sha512($salt.$pass)`) — pass the known salt with `--salt` (CLI) or the dashboard salt field.
+
+### Phase 12 formats (usage guide)
+
+The 20 Phase 12 formats carry their salt, cost, and parameters inside the target string itself, so no separate `--salt` is needed — pass the full stored hash as the target:
+
+- **SHA3-256 / SHA3-512** — bare 64-/128-hex digests, hashcat modes 17400 / 17600.
+- **md5crypt / sha256crypt** — `$1$<salt>$<digest>` and `$5$[rounds=N$]<salt>$<digest>` crypt(3) strings, hashcat modes 500 / 7400.
+- **yescrypt** — `$y$<params>$<salt>$<digest>`, hashcat mode 36100.
+- **PBKDF2-HMAC-SHA1/256/512** — `sha1|sha256|sha512:<iterations>:<base64 salt>:<base64 digest>`, hashcat modes 12000 / 10900 / 12100.
+- **Django PBKDF2-SHA256 / SHA-1** — `pbkdf2_sha256$<iterations>$<salt>$<base64 digest>` (mode 10000) and `sha1$<salt>$<hex digest>` (mode 124).
+- **Drupal 7** — `$S$<rounds><salt><hash>` (55 chars, mode 7900).
+- **Joomla** — `<md5 hex>:<salt>` (mode 11).
+- **ASP.NET Identity V3** — base64 blob starting with `AQ`; no native hashcat mode. The blob is PBKDF2 and stores its own PRF: PRF 2 (HMAC-SHA512) converts to `sha512:<iterations>:<base64 salt>:<base64 subkey>` for mode 12100 (8.x: 40034), PRF 1 (HMAC-SHA256) to `sha256:...` for mode 10900, and PRF 0 (HMAC-SHA1) to `sha1:...` for mode 12000.
+- **scrypt** — `SCRYPT:<N>:<r>:<p>:<base64 salt>:<base64 digest>` (mode 8900).
+- **Argon2id** — `$argon2id$v=19$m=…,t=…,p=…$<salt>$<tag>` (mode 34000).
+- **NetNTLMv1 / NetNTLMv2** — `user::domain:…` challenge/response strings (modes 5500 / 5600).
+- **Kerberos 5 TGS-REP / AS-REP** (etype 23) — `$krb5tgs$23$…` / `$krb5asrep$23$…` (modes 13100 / 18200).
+- **WPA/WPA2 PMKID / EAPOL MIC** — `WPA*<type>*<mic>*<ap mac>*<station mac>*<essid>[*…]` (mode 22000).
+
+**Python-backend speed note:** Argon2id and yescrypt use pure-Python implementations and can be very slow. In the measurements recorded in the [Phase 12 quickstart](specs/004-hash-format-expansion/quickstart.md), the official Argon2id example took about 141 seconds per verification and yescrypt took about 18 seconds. Use the Rust backend for these formats when available, and use `benchmark` to measure the parameters on your machine.
+
+### Hashlist rules
+
+Each non-empty, non-`#` line in a hashlist file is one target, resolved by the first matching rule:
+
+1. **Neighbour error** — neighbouring notations the tool cannot audit are refused explicitly (`$argon2d$`/`$argon2i$` → only `$argon2id$` is supported; `$gy$` → gost-yescrypt is not supported; wrong Kerberos etype/kind → only etype 23 TGS-REP/AS-REP).
+2. **Prefix signature** — the whole line is matched by its leading literal (`$argon2id$`, `$y$`, `$krb5tgs$`, `$krb5asrep$`, `WPA*`, `SCRYPT:`, `pbkdf2_sha256$`, `$S$`, `$2`, `$6$`, `$P$`, `$1$`, `$5$`). Self-contained formats are validated strictly; bcrypt/sha512crypt/phpass are taken as written.
+3. **Structure detector** — `sha256:`/`sha1:`/`sha512:`/`sha1$` prefix, `::` (NetNTLM), 32-hex:` (Joomla), `AQ` prefix (ASP.NET).
+4. **Explicit prefix** — `algorithm:hash` where `algorithm` is a fast format name; salted formats are refused with `format X is not supported in hashlists`.
+5. **Bare hex** — `select_algorithm(line)`; ambiguous shapes (32-hex, 40-hex, 64-hex, 128-hex) require an explicit algorithm.
+
+Salted formats remain the only ones refused in hashlists. Per-target `hash` values keep the line's exact case.
 
 ## Features in Scope
 
@@ -590,14 +656,14 @@ The canonical CLI command is `hashcrack` on all platforms. On Linux and Windows,
 
 ## Performance and Validation
 
-The `benchmark` command measures per-algorithm candidates per second on the current machine so budgets can be sized accordingly. Brute-force search is bounded by its configured candidate budget. The pytest suite (`tests/`, 175 tests including a POSIX-only artifact-permissions test and 4 cross-backend parity tests) checks identification, dictionary and brute-force matching, hashlists, rules, progress accounting, pause/resume (including restart recovery), export, plaintext withholding, encryption, history behavior, and Python↔Rust interop with synthetic hashes and candidate data. The Rust backend adds its own 115-test `cargo test` suite.
+The `benchmark` command measures per-algorithm candidates per second on the current machine so budgets can be sized accordingly. Brute-force search is bounded by its configured candidate budget. The pytest suite checks identification, shared format vectors, dictionary and brute-force matching, hashlists, rules, progress accounting, pause/resume (including restart recovery), export, plaintext withholding, encryption, history behavior, and Python↔Rust interop. The Rust workspace has its own `cargo test` suite, including the same format vectors.
 
 ## Current Status
 
 - The specification, design documents, contracts, and both task plans are complete; all 33 v1 tasks and the v2 expansion tasks (T034–T076) are implemented and marked done in their `tasks.md` files.
 - The Python package (`src/hash_cracker/`) provides hash identification (including salted, adaptive, RIPEMD-160, and SHA-512/224+/256 formats), dictionary/brute-force/hashlist auditing, mutation rules, multiprocessing, the benchmark command, pause/resume, the CLI, the Flask API, and SQLite history with optional at-rest encryption.
-- The Astro/React/Tailwind dashboard builds into `src/hash_cracker/static/` and is served by the loopback Flask server; it adds pause/resume, ETA, CSV/JSON export, plaintext-withholding and encryption controls, and history unlock.
-- Behavior is checked by the 175-test pytest suite (with a pytest-cov gate at 75%) running on Windows and Ubuntu via GitHub Actions CI, plus ruff, mypy type checking, frontend ESLint/Vitest, a frontend build job, and the 115-test Rust `cargo test` suite.
+- The Astro/React/Tailwind dashboard builds into `src/hash_cracker/static/` and is served by the selected loopback backend; it adds pause/resume, ETA, CSV/JSON export, plaintext-withholding and encryption controls, and history unlock.
+- Behavior is checked by the pytest suite (with a pytest-cov gate at 75%) running on Windows and Ubuntu via GitHub Actions CI, plus ruff, mypy type checking, frontend ESLint/Vitest, a frontend build job, and the Rust `cargo test` suite. Phase 12 adds shared format vectors for all 43 formats on both backends.
 
 ## License
 
@@ -643,7 +709,7 @@ The Phase 11 round planned in [specs/003-rust-backend/](specs/003-rust-backend/)
 - **Serve**: `./serve.sh --backend rust` (or the interactive prompt) launches either backend on the same loopback port against the same built dashboard — the REST contract is byte-pinned in `specs/003-rust-backend/contracts/api.md`.
 - **CLI**: `hashcrack-rs` mirrors `hashcrack` flag-for-flag (identify, audit, history, export, benchmark, serve) with the same exit codes and output sections.
 - **Shared history**: both backends read and write the same SQLite audit store; records carry a `backend` attribution, CSV/JSON exports are byte-identical, and the scrypt+Fernet plaintext encryption unlocks across backends.
-- **Parity**: all 23 formats, candidate-level attempt accounting, budget/pause/resume semantics, and hashlist rules match the Python engine; 115 Rust tests plus a pytest parity shim validate the seams.
+- **Parity**: all 43 formats, candidate-level attempt accounting, budget/pause/resume semantics, and hashlist rules match the Python engine; shared vectors and a pytest parity shim validate the seams.
 
 See the [spec](specs/003-rust-backend/spec.md), [plan](specs/003-rust-backend/plan.md), [task breakdown](specs/003-rust-backend/tasks.md) (T077–T115), and the [quickstart](specs/003-rust-backend/quickstart.md).
 

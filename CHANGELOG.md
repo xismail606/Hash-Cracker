@@ -6,6 +6,84 @@ Dates use YYYY-MM-DD. The project follows the four-phase v1 plan
 v2 feature-expansion plan ([specs/002-feature-expansion](specs/002-feature-expansion)),
 and the Phase 11 Rust-backend round ([specs/003-rust-backend](specs/003-rust-backend)).
 
+## v3.2.0 — 2026-12-06 (Hash Format Expansion — Phase 12)
+
+Phase 12 adds **20 new hash formats** (43 total) with shared vectors, strict
+parsing, and matching Python/Rust backends. The round is specified in
+[specs/004-hash-format-expansion/](specs/004-hash-format-expansion/) with
+byte-pinned identification, per-format rules, and hashlist contracts.
+
+### Added
+
+- **20 new formats**: SHA3-256 / SHA3-512 (fast), md5crypt / sha256crypt /
+  yescrypt (linux crypt(3)), PBKDF2-HMAC-SHA1/256/512, Django PBKDF2-SHA256 /
+  SHA-1, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2id (password
+  hashing), NetNTLMv1 / NetNTLMv2, Kerberos 5 TGS-REP / AS-REP (etype 23),
+  WPA/WPA2 PMKID/EAPOL (wireless).
+- **Format registry metadata**: every format carries `family`, `hashcat_mode`
+  (original hashcat numbering, or `None` when there is no equivalent mode),
+  `syntax`, and a pinned catalog order; `/api/formats` exposes a top-level
+  `families` array.
+- **Strict structured parsing** (`hash_cracker.structured`, Rust `kdf` /
+  `crypt` / `windows` / `wpa` modules): each self-contained format is parsed
+  once and verified per candidate, with contract-pinned rejection messages.
+- **Identification**: neighbour-error refusal (`$argon2d$/i$`, `$gy$`, wrong
+  Kerberos etype/kind), ordered prefix signatures, structure detectors
+  (`sha256:`/`sha1:`/`sha512:`/`sha1$`, `::`, 32-hex:` , `AQ`), and a
+  `signature` flag on stored-hash recognitions.
+- **Hashlist rule §6**: neighbour → prefix signature → structure detector →
+  explicit `algorithm:` prefix → bare hex; salted formats are still the only
+  ones refused. Self-contained formats are accepted whole-line and verified
+  per candidate against unmatched targets.
+- **Shared vector contract**: `tests/fixtures/hash_format_vectors.json`
+  (catalog, formats, identification, auto_select, explicit, hashlist) is the
+  single source of truth validated by both backends.
+
+### Changed
+
+- `GET /api/formats` now returns `family`, `hashcat_mode`, `syntax` per
+  algorithm plus top-level `families`; the dashboard and Rust server render
+  from it.
+- `ALGORITHM_NAMES` order appends the 20 Phase 12 formats after phpass;
+  `ALGORITHMS_BY_LENGTH` 64-hex is now `sha256, sha512_256, sha3_256` and
+  128-hex is `sha512, sha3_512`.
+- `pyproject.toml`, the package, `frontend/package.json`, and the Rust
+  workspace all advertise `3.2.0`.
+- The README's format table lists all 43 formats with family and hashcat
+  mode, plus a Phase 12 usage guide and hashlist rules.
+- ASP.NET Identity V3 now reports hashcat mode 12100 (the generic
+  PBKDF2-HMAC-SHA512 mode; hashcat 8.x: 40034) for its default HMAC-SHA512
+  PRF, after converting the `AQ` blob to
+  `sha512:<iterations>:<base64 salt>:<base64 subkey>`. Blobs with PRF 1
+  (HMAC-SHA256) or PRF 0 (HMAC-SHA1) convert to `sha256:` / `sha1:` and use
+  modes 10900 / 12000. There is still no native AQ mode; SHA-512/224 and
+  SHA-512/256 remain `None`.
+- Formats with no hashcat mode (`sha512_224`, `sha512_256`) now read `none`
+  in the README table and carry a **Py/Rust only** badge in the dashboard's
+  format picker, instead of a silent dash.
+
+### Fixed
+
+- `identify` wording for signature formats now prints
+  `Hash signature: <LABEL> (full stored hash string)` on both CLIs.
+- `candidates.rs` line resolution no longer treats every `split_once(':')` as
+  an explicit algorithm prefix; contract §6 ordering is applied instead.
+- The dashboard ETA no longer blinks or jumps between values: it measures the
+  progress rate across a short window of server samples instead of a single
+  500 ms poll delta, holds the estimate between coarse progress flushes, and
+  hides while the job is paused.
+
+### Tests
+
+- **Rust**: 136 `cargo test` cases, including `tests/hash_format_vectors.rs`
+  shared-vector suite (catalog metadata, example verification + rejects,
+  invalid reasons/messages, identification for 281 vectors, auto_select,
+  explicit, hashlist resolution, legacy adaptive round-trips).
+- **Python**: `tests/test_structured.py` vector conformance suite, CLI
+  signature/malformed-lookalike tests, and updated `test_web.py`; 1325 passed
+  and 6 skipped normally, or 1328 passed and 3 skipped with the slow vectors
+  enabled (see the Phase 12 quickstart).
+
 ## v3.1.0 — 2026-11-18 (Rust Backend — Phase 11)
 
 Phase 11 adds a **second backend written in Rust alongside the existing Python

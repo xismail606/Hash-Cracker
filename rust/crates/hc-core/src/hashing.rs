@@ -2,13 +2,14 @@
 //! `src/hash_cracker/hashing.py` semantics exactly.
 
 use cipher::{Block, BlockCipherEncrypt, KeyInit};
-use digest::Digest;
 use des::Des;
+use digest::Digest;
 use md4::Md4;
 use md5::Md5;
 use ripemd::Ripemd160;
 use sha1::Sha1;
 use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
+use sha3::{Sha3_256, Sha3_512};
 
 use crate::formats::{self, Format};
 
@@ -25,6 +26,8 @@ pub fn hex_digest(algorithm: &str, data: &[u8]) -> Option<String> {
         "sha512_224" => Sha512_224::digest(data).to_vec(),
         "sha512_256" => Sha512_256::digest(data).to_vec(),
         "ripemd160" => Ripemd160::digest(data).to_vec(),
+        "sha3_256" => Sha3_256::digest(data).to_vec(),
+        "sha3_512" => Sha3_512::digest(data).to_vec(),
         "md4" => Md4::digest(data).to_vec(),
         _ => return None,
     };
@@ -33,7 +36,10 @@ pub fn hex_digest(algorithm: &str, data: &[u8]) -> Option<String> {
 
 /// NTLM: MD4 over the UTF-16LE encoding of the candidate.
 pub fn ntlm_hex(candidate: &str) -> String {
-    let utf16: Vec<u8> = candidate.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let utf16: Vec<u8> = candidate
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
     hex::encode(Md4::digest(&utf16))
 }
 
@@ -69,7 +75,7 @@ pub fn lm_hex(candidate: &str) -> String {
 
 /// Expand 7 bytes into a DES key of 8 bytes (each holding 7 key bits, MSB
 /// aligned, parity bit low — the bit DES discards).
-fn expand_des_key(input: &[u8]) -> [u8; 8] {
+pub(crate) fn expand_des_key(input: &[u8]) -> [u8; 8] {
     let mut key = [0u8; 8];
     key[0] = input[0] >> 1;
     key[1] = ((input[0] & 0x01) << 6) | (input[1] >> 2);
@@ -152,7 +158,10 @@ mod tests {
             hex_digest("ripemd160", b"abc").unwrap(),
             "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc"
         );
-        assert_eq!(hex_digest("ripemd160", b"").unwrap(), "9c1185a5c5e9fc54612808977ee8f548b2258d31");
+        assert_eq!(
+            hex_digest("ripemd160", b"").unwrap(),
+            "9c1185a5c5e9fc54612808977ee8f548b2258d31"
+        );
         // sha512_224/sha512_256 values generated from Python hashlib (parity source).
         assert_eq!(
             hex_digest("sha512_224", b"abc").unwrap(),
@@ -162,7 +171,10 @@ mod tests {
             hex_digest("sha512_256", b"abc").unwrap(),
             "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
         );
-        assert_eq!(hex_digest("sha224", b"abc").unwrap(), "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7");
+        assert_eq!(
+            hex_digest("sha224", b"abc").unwrap(),
+            "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"
+        );
         assert_eq!(
             hex_digest("sha384", b"abc").unwrap(),
             "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"

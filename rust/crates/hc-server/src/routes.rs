@@ -5,12 +5,12 @@ use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use crate::app::{request_host, csrf_check, SharedState};
+use crate::app::{csrf_check, request_host, SharedState};
 use hc_core::bruteforce::{CHARSET_PRESET_LABELS, HARD_MAX_BUDGET};
+use hc_core::engine::DEFAULT_BUDGET;
 use hc_core::formats;
 use hc_core::identify::{assess_hash, HashInputError};
 use hc_core::rules::RULE_PRESET_LABELS;
-use hc_core::engine::DEFAULT_BUDGET;
 use hc_history::ENCRYPT_PREFIX;
 
 const SENSITIVE_NOTE: &str =
@@ -31,6 +31,10 @@ pub async fn fallback(
 }
 
 /// `GET /api/formats` — the authoritative registry payload.
+///
+/// Mirrors the Python backend (`src/hash_cracker/web.py`): each algorithm
+/// carries `family`, `hashcat_mode`, and `syntax`, and the response exposes a
+/// top-level `families` array. Key order is part of the contract.
 pub async fn formats() -> Response {
     let algorithms: Vec<serde_json::Value> = formats::FORMATS
         .iter()
@@ -39,12 +43,24 @@ pub async fn formats() -> Response {
                 "name": f.name,
                 "label": f.label,
                 "kind": f.kind.as_str(),
+                "family": f.family,
+                "hashcat_mode": f.hashcat_mode,
+                "syntax": f.syntax,
             })
         })
         .collect();
     let labels: serde_json::Map<String, serde_json::Value> = formats::FORMATS
         .iter()
-        .map(|f| (f.name.to_string(), serde_json::Value::String(f.label.to_string())))
+        .map(|f| {
+            (
+                f.name.to_string(),
+                serde_json::Value::String(f.label.to_string()),
+            )
+        })
+        .collect();
+    let families: Vec<serde_json::Value> = formats::FAMILIES
+        .iter()
+        .map(|(name, label)| serde_json::json!({"name": name, "label": label}))
         .collect();
     let salted_by_length: serde_json::Map<String, serde_json::Value> = formats::salted_by_length()
         .into_iter()
@@ -61,19 +77,16 @@ pub async fn formats() -> Response {
         .collect();
     let charset_presets: Vec<serde_json::Value> = CHARSET_PRESET_LABELS
         .iter()
-        .map(|(name, label)| {
-            serde_json::json!({"name": name, "label": label})
-        })
+        .map(|(name, label)| serde_json::json!({"name": name, "label": label}))
         .collect();
     let rules_presets: Vec<serde_json::Value> = RULE_PRESET_LABELS
         .iter()
-        .map(|(name, label)| {
-            serde_json::json!({"name": name, "label": label})
-        })
+        .map(|(name, label)| serde_json::json!({"name": name, "label": label}))
         .collect();
     axum::Json(serde_json::json!({
         "algorithms": algorithms,
         "labels": labels,
+        "families": families,
         "salted_by_length": salted_by_length,
         "charset_presets": charset_presets,
         "rules_presets": rules_presets,
@@ -86,10 +99,7 @@ pub async fn formats() -> Response {
 }
 
 /// `POST /api/identify` — CSRF-exempt; validation errors carry `"valid": false`.
-pub async fn identify(
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
+pub async fn identify(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     let _ = request_host(&headers); // no CSRF check for identify (pinned)
     let payload: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
@@ -107,6 +117,7 @@ pub async fn identify(
             "normalized": assessment.normalized,
             "compatible_algorithms": assessment.compatible_algorithms,
             "ambiguous": assessment.ambiguous,
+            "signature": assessment.signature,
         }))
         .into_response(),
         Err(HashInputError(message)) => bad_request(&message, Some(false)),
@@ -115,7 +126,10 @@ pub async fn identify(
 
 fn bad_request(message: &str, valid: Option<bool>) -> Response {
     let mut payload = serde_json::Map::new();
-    payload.insert("error".to_string(), serde_json::Value::String(message.to_string()));
+    payload.insert(
+        "error".to_string(),
+        serde_json::Value::String(message.to_string()),
+    );
     if let Some(valid) = valid {
         payload.insert("valid".to_string(), serde_json::Value::Bool(valid));
     }
@@ -279,4 +293,3 @@ pub async fn history_clear(State(state): State<SharedState>, headers: HeaderMap)
         Err(err) => history_error(err.0),
     }
 }
-

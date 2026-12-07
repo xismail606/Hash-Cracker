@@ -51,8 +51,6 @@ lerna-debug.log*
 
 # Frontend Build Output
 frontend/dist/
-src/password_audit/static/*
-!src/password_audit/static/.gitkeep
 
 # ==========================================
 # Database & SQLite (Local Audit History)

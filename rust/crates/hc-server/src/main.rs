@@ -8,7 +8,11 @@ use std::sync::Arc;
 use hc_server::{app, jobs, static_files};
 
 #[derive(clap::Parser)]
-#[command(name = "hc-server", version, about = "Hash Cracker dashboard server (Rust)")]
+#[command(
+    name = "hc-server",
+    version,
+    about = "Hash Cracker dashboard server (Rust)"
+)]
 struct Args {
     /// TCP port to bind on 127.0.0.1.
     #[arg(long, default_value_t = 8765)]
@@ -40,7 +44,9 @@ async fn async_main(args: Args) {
         }
     };
     let state = Arc::new(app::AppState {
-        static_dir: args.static_dir.unwrap_or_else(static_files::default_static_dir),
+        static_dir: args
+            .static_dir
+            .unwrap_or_else(static_files::default_static_dir),
         store,
         jobs: jobs::JobRegistry::new(db_path.clone()),
     });
@@ -55,9 +61,7 @@ async fn async_main(args: Args) {
             eprintln!("Cannot bind 127.0.0.1:{}: {err}", args.port);
             std::process::exit(1);
         });
-    println!(
-        "Serving the Hash Cracker dashboard (Rust backend) on http://{addr}"
-    );
+    println!("Serving the Hash Cracker dashboard (Rust backend) on http://{addr}");
     if let Err(err) = axum::serve(listener, router).await {
         eprintln!("Server error: {err}");
         std::process::exit(1);

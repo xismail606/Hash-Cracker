@@ -210,8 +210,23 @@ mod tests {
 
     #[test]
     fn presets_match_python() {
-        assert_eq!(CHARSET_PRESETS.iter().find(|(n, _)| *n == "lower").unwrap().1.len(), 26);
-        assert_eq!(CHARSET_PRESETS.iter().find(|(n, _)| *n == "symbols").unwrap().1, "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~");
+        assert_eq!(
+            CHARSET_PRESETS
+                .iter()
+                .find(|(n, _)| *n == "lower")
+                .unwrap()
+                .1
+                .len(),
+            26
+        );
+        assert_eq!(
+            CHARSET_PRESETS
+                .iter()
+                .find(|(n, _)| *n == "symbols")
+                .unwrap()
+                .1,
+            "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+        );
     }
 
     #[test]
@@ -256,10 +271,7 @@ mod tests {
         while let Some(batch) = src.next_batch(3) {
             all.extend(batch);
         }
-        assert_eq!(
-            all,
-            vec!["b", "a", "bb", "ba", "ab", "aa"]
-        );
+        assert_eq!(all, vec!["b", "a", "bb", "ba", "ab", "aa"]);
     }
 
     #[test]

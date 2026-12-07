@@ -9,7 +9,7 @@ members = [
 
 [workspace.package]
 edition = "2021"
-version = "3.1.0"
+version = "3.2.0"
 license = "MIT"
 
 [workspace.dependencies]
@@ -36,10 +36,15 @@ digest = "0.11"
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
+sha3 = "0.12"
 ripemd = "0.2"
 md4 = "0.11"
 des = "0.9"
 cipher = "0.5"
+pbkdf2 = "0.13"
+argon2 = "0.6"
+yescrypt = "0.1.0"
+rc4 = "0.2"
 
 # Adaptive password hashing
 bcrypt = "0.15"

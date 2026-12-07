@@ -6,6 +6,7 @@ import HistoryCard from "./dashboard/HistoryCard.jsx";
 import IdentifyCard from "./dashboard/IdentifyCard.jsx";
 import JobProgressCard from "./dashboard/JobProgressCard.jsx";
 import RunCard from "./dashboard/RunCard.jsx";
+import { updateEta } from "./dashboard/eta.js";
 import { apiFetch, isSalted } from "./dashboard/shared.js";
 
 // Local dashboard for the offline hash-audit engine. Talks only to the
@@ -25,6 +26,7 @@ export default function AuditDashboard() {
   const [hashInput, setHashInput] = useState("");
   const [identification, setIdentification] = useState(null);
   const [identifyError, setIdentifyError] = useState(null);
+  const [identifying, setIdentifying] = useState(false);
   const [algorithm, setAlgorithm] = useState("");
 
   // Audit settings
@@ -152,6 +154,7 @@ export default function AuditDashboard() {
     setIdentifyError(null);
     if (!value.trim()) return;
     try {
+      setIdentifying(true);
       const payload = await apiFetch("/api/identify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -165,25 +168,29 @@ export default function AuditDashboard() {
     } catch (err) {
       setIdentification(null);
       setIdentifyError(err.message);
+    } finally {
+      setIdentifying(false);
     }
   }
 
   function startPolling(id) {
     clearInterval(pollRef.current);
-    let prev = null; // { attempts, ts }
+    // The backend flushes counters in batches, so the ETA is measured across a
+    // short window of server samples rather than a single 500 ms poll delta.
+    let samples = [];
+    let lastEta = null;
     pollRef.current = setInterval(async () => {
       try {
         const payload = await apiFetch(`/api/audits/${id}`);
         setJob(payload);
-        if (payload.budget && !payload.result && !payload.error) {
-          const now = performance.now();
-          if (prev && payload.attempts >= prev.attempts) {
-            const rate = (payload.attempts - prev.attempts) / ((now - prev.ts) / 1000);
-            const remaining = payload.budget - payload.attempts;
-            setEtaSeconds(rate > 0 ? Math.round(remaining / rate) : null);
-          }
-          prev = { attempts: payload.attempts, ts: now };
+        if (payload.budget && payload.state === "running" && !payload.result && !payload.error) {
+          const next = updateEta(samples, payload, lastEta);
+          samples = next.samples;
+          lastEta = next.etaSeconds;
+          setEtaSeconds(lastEta);
         } else {
+          samples = [];
+          lastEta = null;
           setEtaSeconds(null);
         }
         if (payload.result || payload.error) {
@@ -341,12 +348,19 @@ export default function AuditDashboard() {
     }
     setSuggesting(true);
     try {
-      const payload = await apiFetch("/api/identify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hash: hashInput }),
-      });
-      setIdentification(payload);
+      const trimmed = hashInput.trim();
+      let payload = identification;
+      // Reuse an existing identification for the same hash instead of a
+      // redundant round-trip to the /api/identify endpoint.
+      if (!payload || payload.normalized !== trimmed.toLowerCase()) {
+        payload = await apiFetch("/api/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hash: trimmed }),
+        });
+        setIdentification(payload);
+      }
+      setSalt("");
       if (payload.compatible_algorithms.length === 1) {
         setAlgorithm(payload.compatible_algorithms[0]);
       }
@@ -450,7 +464,9 @@ export default function AuditDashboard() {
         salt={salt}
         onSaltChange={setSalt}
         saltedOptions={saltedOptions}
+        formats={formats}
         running={running}
+        identifying={identifying}
       />
 
       <AuditModeCard
